@@ -3,3 +3,7 @@ spring:
     name: course-service
   config:
     import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+app:
+  gateway:
+    token: ${COURSE_GATEWAY_TOKEN}
+    client-token: ${COURSE_CLIENT_TOKEN}

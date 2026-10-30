@@ -1,11 +1,20 @@
 package ru.itmo.courses.integration;
 
 import feign.codec.ErrorDecoder;
+import feign.RequestInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.util.Assert;
 import ru.itmo.courses.common.exception.ConflictException;
 import ru.itmo.courses.common.exception.NotFoundException;
 
 public class UserClientConfiguration {
+    @Bean
+    RequestInterceptor gatewayCredentials(@Value("${app.gateway.client-token}") String token) {
+        Assert.isTrue(token.length() >= 32 && !token.isBlank(), "Gateway client token must contain at least 32 characters");
+        return template -> template.header("X-Service-Token", token);
+    }
+
     @Bean
     ErrorDecoder userErrorDecoder() {
         return (method, response) -> switch (response.status()) {

@@ -12,7 +12,6 @@ public class OpenApiConfiguration {
     public OpenAPI openAPI() {
         return new OpenAPI().addServersItem(new Server().url("/"))
                 .info(new Info().title("User Service API").version("1.0")
-                .description("Лабораторная №2. Пользователи: WebFlux, Reactor и R2DBC. "
-                        + "Роли пока являются атрибутами данных; авторизация относится к следующей лабораторной."));
+                .description("Лабораторная №2. Пользователи: WebFlux, Reactor и R2DBC. "));
     }
 }

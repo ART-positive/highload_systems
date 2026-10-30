@@ -3,3 +3,8 @@ spring:
     name: api-gateway
   config:
     import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+app:
+  gateway:
+    user-token: ${USER_GATEWAY_TOKEN}
+    course-token: ${COURSE_GATEWAY_TOKEN}
+    course-client-token: ${COURSE_CLIENT_TOKEN}

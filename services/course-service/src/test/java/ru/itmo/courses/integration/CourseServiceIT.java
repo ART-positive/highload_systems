@@ -37,6 +37,8 @@ import static org.assertj.core.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.location=file:../../config-repo/application.yml,file:../../config-repo/course-service.yml",
+        "app.gateway.token=test-course-gateway-token-at-least-32-characters",
+        "app.gateway.client-token=test-course-client-token-at-least-32-characters",
         "spring.cloud.config.enabled=false", "eureka.client.enabled=false", "server.port=0",
         "resilience4j.circuitbreaker.instances.userDirectory.wait-duration-in-open-state=1s"})
 @AutoConfigureWebTestClient
@@ -47,20 +49,26 @@ class CourseServiceIT {
     static final AtomicInteger userStatus = new AtomicInteger(200);
     static final AtomicInteger requests = new AtomicInteger();
     static final AtomicLong delayMillis = new AtomicLong();
-    static final HttpServer USERS = userServer();
+    static final HttpServer GATEWAY = gatewayServer();
 
-    static HttpServer userServer() {
+    static HttpServer gatewayServer() {
         try {
             var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/internal/users/", exchange -> {
+            server.createContext("/", exchange -> {
+                if (!"test-course-client-token-at-least-32-characters".equals(exchange.getRequestHeaders().getFirst("X-Service-Token"))) {
+                    exchange.sendResponseHeaders(403, -1);
+                    exchange.close();
+                    return;
+                }
                 requests.incrementAndGet();
                 try { Thread.sleep(delayMillis.get()); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
-                long id = Long.parseLong(exchange.getRequestURI().getPath().split("/")[3]);
-                String expected = exchange.getRequestURI().getQuery().split("=")[1];
+                boolean read = exchange.getRequestMethod().equals("GET");
+                long id = Long.parseLong(exchange.getRequestURI().getPath().split("/")[read ? 4 : 3]);
+                String expected = read ? null : exchange.getRequestURI().getQuery().split("=")[1];
                 String role = id == 1 ? "PROFESSOR" : "STUDENT";
                 int status = userStatus.get();
                 if (status == 200 && id == 999) status = 404;
-                if (status == 200 && !role.equals(expected)) status = 409;
+                if (status == 200 && !read && !role.equals(expected)) status = 409;
                 String body = status == 200
                         ? "{\"id\":" + id + ",\"fullName\":\"User\",\"email\":\"user@example.org\",\"role\":\"" + role + "\",\"active\":true}"
                         : "{\"detail\":\"Unavailable or invalid user\"}";
@@ -77,15 +85,15 @@ class CourseServiceIT {
         } catch (Exception ex) { throw new IllegalStateException(ex); }
     }
 
-    @AfterAll static void stopUserServer() { USERS.stop(0); }
+    @AfterAll static void stopGatewayServer() { GATEWAY.stop(0); }
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
-        registry.add("spring.cloud.openfeign.client.config.user-service.url",
-                () -> "http://127.0.0.1:" + USERS.getAddress().getPort());
+        registry.add("spring.cloud.openfeign.client.config.userDirectory.url",
+                () -> "http://127.0.0.1:" + GATEWAY.getAddress().getPort());
     }
     @TestConfiguration(proxyBeanMethods = false)
     static class TimeConfiguration {
@@ -107,7 +115,16 @@ class CourseServiceIT {
         delayMillis.set(0);
         requests.set(0);
         breakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
-        web = web.mutate().responseTimeout(Duration.ofSeconds(10)).build();
+        web = web.mutate().defaultHeader("X-Gateway-Token", "test-course-gateway-token-at-least-32-characters")
+                .responseTimeout(Duration.ofSeconds(10)).build();
+    }
+
+    @Test void rejectsDirectRequestsWithoutGatewayCredentials() {
+        var direct = web.mutate().defaultHeaders(headers -> headers.remove("X-Gateway-Token")).build();
+        for (String path : List.of("/api/v1/courses", "/api/v1/programs", "/api/v1/enrollments", "/v3/api-docs", "/actuator/health")) {
+            direct.get().uri(path).exchange().expectStatus().isForbidden();
+            direct.get().uri(path).header("X-Gateway-Token", "forged").exchange().expectStatus().isForbidden();
+        }
     }
 
     @Test void crudProgramsAndCoursesThroughReactiveHttp() {
@@ -243,6 +260,34 @@ class CourseServiceIT {
         users.requireActive(1,UserRole.PROFESSOR);
         users.requireActive(1,UserRole.PROFESSOR);
         assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test void professorReadIsRepeatableAndCircuitRecoversWithoutChangingCourse() throws Exception {
+        long course = createCourse(2);
+        status(course, "CANCELLED", 200);
+        String path = "/api/v1/courses/" + course + "/professor";
+        int initialRequests = requests.get();
+        for (int i = 0; i < 2; i++) {
+            web.get().uri(path).exchange().expectStatus().isOk()
+                    .expectBody().jsonPath("$.id").isEqualTo(1).jsonPath("$.role").isEqualTo("PROFESSOR");
+        }
+        assertThat(requests.get()).isEqualTo(initialRequests + 2);
+        web.get().uri("/api/v1/courses/999/professor").exchange().expectStatus().isNotFound();
+        assertThat(requests.get()).isEqualTo(initialRequests + 2);
+        userStatus.set(404);
+        web.get().uri(path).exchange().expectStatus().isNotFound();
+        assertThat(breakers.circuitBreaker("userDirectory").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        userStatus.set(503);
+        for (int i = 0; i < 5; i++) web.get().uri(path).exchange().expectStatus().isEqualTo(503);
+        assertThat(breakers.circuitBreaker("userDirectory").getState()).isEqualTo(CircuitBreaker.State.OPEN);
+        int hits = requests.get();
+        web.get().uri(path).exchange().expectStatus().isEqualTo(503);
+        assertThat(requests.get()).isEqualTo(hits);
+        userStatus.set(200);
+        Thread.sleep(1200);
+        for (int i = 0; i < 2; i++) web.get().uri(path).exchange().expectStatus().isOk();
+        assertThat(breakers.circuitBreaker("userDirectory").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        assertThat(jdbc.queryForObject("SELECT status FROM course WHERE id = ?", String.class, course)).isEqualTo("CANCELLED");
     }
 
     @Test void timeoutFailsClosedAndJpaRunsOutsideReactorEventLoop() {

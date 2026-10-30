@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.location=file:../../config-repo/application.yml,file:../../config-repo/user-service.yml",
+        "app.gateway.token=test-user-gateway-token-at-least-32-characters",
         "spring.cloud.config.enabled=false", "eureka.client.enabled=false", "server.port=0"})
 @AutoConfigureWebTestClient
 @Testcontainers
@@ -49,11 +50,26 @@ class UserServiceIT {
 
     @BeforeEach
     void clear() {
+        web = web.mutate().defaultHeader("X-Gateway-Token", "test-user-gateway-token-at-least-32-characters").build();
         database.sql("TRUNCATE app_user RESTART IDENTITY").fetch().rowsUpdated().block(Duration.ofSeconds(5));
     }
 
     @Test
+    void rejectsDirectRequestsIncludingInternalApiAndHealth() {
+        var direct = web.mutate().defaultHeaders(headers -> headers.remove("X-Gateway-Token")).build();
+        for (String path : List.of("/api/v1/users", "/v3/api-docs", "/actuator/health")) {
+            direct.get().uri(path).exchange().expectStatus().isForbidden();
+            direct.get().uri(path).header("X-Gateway-Token", "forged")
+                    .header("X-Forwarded-For", "127.0.0.1").exchange().expectStatus().isForbidden();
+        }
+        direct.put().uri("/internal/users/1/reference?role=STUDENT").exchange().expectStatus().isForbidden();
+    }
+
+    @Test
     void crudPaginationAndNormalization() {
+        web.get().uri("/api/v1/users").exchange().expectStatus().isOk()
+                .expectHeader().valueEquals("X-Total-Count", "0")
+                .expectBody().json("[]");
         UserResponse user = create("USER@Example.org");
         assertThat(user.email()).isEqualTo("user@example.org");
         web.get().uri("/api/v1/users/" + user.id()).exchange().expectStatus().isOk().expectBody().jsonPath("$.role").isEqualTo("STUDENT");
@@ -125,8 +141,12 @@ class UserServiceIT {
     }
 
     private UserResponse create(String email) {
-        return web.post().uri("/api/v1/users").bodyValue(body(email, UserRole.STUDENT, true)).exchange()
-                .expectStatus().isCreated().expectHeader().exists("Location").expectBody(UserResponse.class).returnResult().getResponseBody();
+        var result = web.post().uri("/api/v1/users").bodyValue(body(email, UserRole.STUDENT, true)).exchange()
+                .expectStatus().isCreated().expectBody(UserResponse.class).returnResult();
+        UserResponse user = result.getResponseBody();
+        assertThat(user).isNotNull();
+        assertThat(result.getResponseHeaders().getFirst("Location")).isEqualTo("/api/v1/users/" + user.id());
+        return user;
     }
 
     private UserRequest body(String email, UserRole role, boolean active) {

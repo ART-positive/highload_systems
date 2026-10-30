@@ -19,6 +19,7 @@ import ru.itmo.courses.enrollment.repository.EnrollmentRepository;
 import ru.itmo.courses.program.model.StudyProgram;
 import ru.itmo.courses.program.repository.ProgramRepository;
 import ru.itmo.courses.user.model.UserRole;
+import ru.itmo.courses.user.dto.UserResponse;
 import ru.itmo.courses.integration.UserDirectory;
 
 import java.time.Clock;
@@ -48,6 +49,11 @@ public class CourseService {
 
     public CourseResponse get(long id) {
         return toResponse(courses.findById(id).orElseThrow(() -> missing(id)));
+    }
+
+    public UserResponse getProfessor(long id) {
+        Course course = courses.findById(id).orElseThrow(() -> missing(id));
+        return users.getUser(course.getProfessorId());
     }
 
     @Transactional

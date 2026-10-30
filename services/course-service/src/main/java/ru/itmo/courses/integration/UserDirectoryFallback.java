@@ -6,6 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import ru.itmo.courses.common.exception.ConflictException;
 import ru.itmo.courses.common.exception.DependencyUnavailableException;
 import ru.itmo.courses.common.exception.NotFoundException;
+import ru.itmo.courses.user.dto.UserResponse;
+import ru.itmo.courses.user.model.UserRole;
 
 @Component
 @Slf4j
@@ -13,14 +15,26 @@ public class UserDirectoryFallback implements FallbackFactory<UserDirectory> {
     @Override
     public UserDirectory create(Throwable cause) {
         log.debug("Feign-вызов сервиса пользователей завершился ошибкой", cause);
-        return (id, role) -> {
-            if (cause instanceof NotFoundException missing) {
-                throw missing;
+        return new UserDirectory() {
+            @Override
+            public UserResponse getUser(long id) {
+                throw failure(cause);
             }
-            if (cause instanceof ConflictException conflict) {
-                throw conflict;
+
+            @Override
+            public UserResponse requireActive(long id, UserRole role) {
+                throw failure(cause);
             }
-            throw new DependencyUnavailableException("Сервис пользователей временно недоступен. Повторите запрос позже", cause);
         };
+    }
+
+    private RuntimeException failure(Throwable cause) {
+        if (cause instanceof NotFoundException missing) {
+            return missing;
+        }
+        if (cause instanceof ConflictException conflict) {
+            return conflict;
+        }
+        return new DependencyUnavailableException("Сервис пользователей временно недоступен. Повторите запрос позже", cause);
     }
 }

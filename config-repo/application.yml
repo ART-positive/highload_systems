@@ -16,6 +16,11 @@ management:
     health:
       show-details: never
 spring:
+  cloud:
+    loadbalancer:
+      cache:
+        # Реестр уже кэшируется Eureka-клиентом.
+        enabled: false
   jackson:
     deserialization:
       fail-on-unknown-properties: true

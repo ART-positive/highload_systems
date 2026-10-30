@@ -31,6 +31,7 @@ import ru.itmo.courses.course.model.CourseStatus;
 import ru.itmo.courses.course.service.CourseService;
 import ru.itmo.courses.program.dto.ProgramResponse;
 import ru.itmo.courses.program.service.ProgramService;
+import ru.itmo.courses.user.dto.UserResponse;
 
 import java.net.URI;
 
@@ -78,6 +79,13 @@ public class CourseController {
                     schema = @Schema(implementation = CourseResponse.class)))
     public Mono<ResponseEntity<?>> getCourse(@PathVariable @Positive long id) {
         return blocking.call(() -> ResponseEntity.ok(service.get(id)));
+    }
+
+    @GetMapping("/{id}/professor")
+    @Operation(summary = "Получить преподавателя курса",
+            description = "Чтение данных пользователя через Feign и Gateway без изменения курса")
+    public Mono<UserResponse> getCourseProfessor(@PathVariable @Positive long id) {
+        return blocking.call(() -> service.getProfessor(id));
     }
 
     @PostMapping

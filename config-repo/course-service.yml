@@ -22,7 +22,7 @@ spring:
         enabled: true
       client:
         config:
-          user-service:
+          userDirectory:
             connect-timeout: 1000
             read-timeout: 2000
     circuitbreaker:
@@ -36,7 +36,7 @@ resilience4j:
         sliding-window-size: 5
         minimum-number-of-calls: 3
         failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
+        wait-duration-in-open-state: 60s
         permitted-number-of-calls-in-half-open-state: 2
         ignore-exceptions:
           - ru.itmo.courses.common.exception.NotFoundException

@@ -9,6 +9,11 @@ spring:
             connect-timeout: 2000
             response-timeout: 10s
           routes:
+            - id: user-reference
+              uri: lb://user-service
+              predicates:
+                - Path=/internal/users/{id}/reference
+                - Method=PUT
             - id: users
               uri: lb://user-service
               predicates:
