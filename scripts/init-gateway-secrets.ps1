@@ -14,3 +14,5 @@ try {
     [System.IO.File]::WriteAllLines([System.IO.Path]::GetFullPath($envPath), [string[]]$lines, [System.Text.UTF8Encoding]::new($false))
 } finally { $generator.Dispose() }
 Write-Output 'Gateway secrets are ready in .env (ignored by Git). Existing values were preserved.'
+Write-Output 'Supervisor password: BOOTSTRAP_PASSWORD in .env. Open locally: notepad .env'
+Write-Output 'Supervisor email: BOOTSTRAP_EMAIL in .env, or supervisor@example.org when not configured.'

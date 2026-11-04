@@ -49,6 +49,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-lab3.ps1 -BaseUrl http
 Успех: `Laboratory 3 verification passed`.
 После первой регистрации Gateway в Eureka некоторые операции могут временно получать 503:
 скрипт ждёт обновления реестра и восстановления Circuit Breaker.
+При ожидании скрипт печатает причину 503 и оставшееся время. Ошибки 400/401/403 не повторяет.
+В Compose Gateway регистрируется в Eureka по имени `api-gateway`: оно разрешается Docker DNS
+в адрес внутренней сети. Автоматический выбор IP при двух сетевых интерфейсах мог бы выбрать
+внешний адрес, недоступный Course Service.
+
+Генератор секретов не печатает пароли. Чтобы увидеть собственный пароль супервайзера,
+откройте `notepad .env` и найдите `BOOTSTRAP_PASSWORD`. Это локальный файл, не GitHub.
 
 ## 3. Ручные команды
 
@@ -129,6 +136,10 @@ GitHub Actions запускает Maven verify и сценарий verify-lab3.p
 ## 6. Изменения в коде
 
 - common/security/JwtTokens: подпись HS256, issuer, срок JWT 15 минут, ID в sub, роли в roles.
+  15 минут — выбранный срок, не требование ТЗ и не значение по умолчанию Spring.
+  В коде это `now.plusSeconds(900)`; AuthController возвращает тот же срок в `expiresIn`.
+  Короткий срок ограничивает время использования украденного JWT и устаревших прав.
+  После истечения нужно снова вызвать login. Refresh-токены в этой лабораторной не реализованы.
 - common/security/ApiSecurityConfiguration: Spring Security WebFlux, stateless Bearer JWT,
   разрешения HTTP-методов, ответы 401/403, отключение session/basic/form и CSRF для Bearer API.
 - common/security/CurrentUser: текущий ID, роль и проверка владельца в JPA-сервисах.

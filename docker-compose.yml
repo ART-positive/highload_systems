@@ -123,6 +123,9 @@ services:
     <<: *java
     environment:
       <<: *environment
+      # Имя разрешается в backend-адрес, в отличие от случайно выбранного IP одной из двух сетей.
+      EUREKA_INSTANCE_HOSTNAME: api-gateway
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
       USER_GATEWAY_TOKEN: ${USER_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
       COURSE_GATEWAY_TOKEN: ${COURSE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
       COURSE_CLIENT_TOKEN: ${COURSE_CLIENT_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}

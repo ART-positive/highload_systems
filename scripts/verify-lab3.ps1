@@ -16,7 +16,11 @@ function Api {
         $response = $http.SendAsync($request).GetAwaiter().GetResult()
         try {
             $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-            if ([int]$response.StatusCode -ne $Expected) { throw "$Method $Path expected $Expected, got $([int]$response.StatusCode): $text" }
+            if ([int]$response.StatusCode -ne $Expected) {
+                $errorResponse = [System.InvalidOperationException]::new("$Method $Path expected $Expected, got $([int]$response.StatusCode): $text")
+                $errorResponse.Data['StatusCode'] = [int]$response.StatusCode
+                throw $errorResponse
+            }
             Write-Host "$Expected $Method $Path"
             if ($text) { return ($text | ConvertFrom-Json) }
         } finally { $response.Dispose() }
@@ -30,7 +34,12 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(150)
     do {
         try { $supervisor = Login $email $settings['BOOTSTRAP_PASSWORD']; break }
-        catch { if ([DateTime]::UtcNow -ge $deadline) { throw }; Start-Sleep -Seconds 3 }
+        catch {
+            $status = $_.Exception.Data['StatusCode']
+            if (($status -and $status -ne 503) -or [DateTime]::UtcNow -ge $deadline) { throw }
+            Write-Host "WAIT: login endpoint is not ready. Retry in 3 seconds. $($_.Exception.Message)"
+            Start-Sleep -Seconds 3
+        }
     } while ($true)
     $null = Api GET '/api/v1/courses' $null '' 401
     $null = Api GET '/api/v1/courses' $null 'broken.jwt' 401
@@ -53,7 +62,13 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(150)
     do {
         try { $course = Api POST '/api/v1/courses' $courseBody $professor.token 201; break }
-        catch { if ([DateTime]::UtcNow -ge $deadline) { throw }; Start-Sleep -Seconds 3 }
+        catch {
+            $status = $_.Exception.Data['StatusCode']
+            if ($status -ne 503 -or [DateTime]::UtcNow -ge $deadline) { throw }
+            $remaining = [int]($deadline - [DateTime]::UtcNow).TotalSeconds
+            Write-Host "WAIT: professor -> course-service -> Gateway -> user-service returned 503. Circuit Breaker may be OPEN. Retry in 3s; timeout in ${remaining}s."
+            Start-Sleep -Seconds 3
+        }
     } while ($true)
     $null = Api PATCH "/api/v1/courses/$($course.id)/status" @{status='ENROLLMENT_OPEN'} $professor.token
     $null = Api POST '/api/v1/enrollments' @{studentId=$student.user.id;courseId=$course.id} $student.token 201

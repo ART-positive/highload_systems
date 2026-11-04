@@ -35,6 +35,11 @@ public class UserDirectoryFallback implements FallbackFactory<UserDirectory> {
         if (cause instanceof ConflictException conflict) {
             return conflict;
         }
+        if (cause instanceof feign.FeignException response) {
+            log.warn("User Service request failed with HTTP {}", response.status());
+        } else if (!(cause instanceof io.github.resilience4j.circuitbreaker.CallNotPermittedException)) {
+            log.warn("User Service request failed: {}", cause.toString());
+        }
         return new DependencyUnavailableException("Сервис пользователей временно недоступен. Повторите запрос позже", cause);
     }
 }
