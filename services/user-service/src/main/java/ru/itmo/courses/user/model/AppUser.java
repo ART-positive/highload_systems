@@ -32,6 +32,9 @@ public class AppUser {
     private boolean active;
     private boolean referenced;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String passwordHash;
+
     public AppUser(String fullName, String email, UserRole role, boolean active) {
         this.fullName = fullName;
         this.email = email;

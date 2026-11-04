@@ -1,5 +1,7 @@
 package ru.itmo.courses.integration;
 
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import feign.codec.ErrorDecoder;
 import feign.RequestInterceptor;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,7 +14,13 @@ public class UserClientConfiguration {
     @Bean
     RequestInterceptor gatewayCredentials(@Value("${app.gateway.client-token}") String token) {
         Assert.isTrue(token.length() >= 32 && !token.isBlank(), "Gateway client token must contain at least 32 characters");
-        return template -> template.header("X-Service-Token", token);
+        return template -> {
+            template.header("X-Service-Token", token);
+            var authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication instanceof JwtAuthenticationToken jwt) {
+                template.header("Authorization", "Bearer " + jwt.getToken().getTokenValue());
+            }
+        };
     }
 
     @Bean

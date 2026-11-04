@@ -70,6 +70,12 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "Зависимый сервис недоступен или сервер перегружен. Повторите запрос позже");
     }
 
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ProblemDetail forbidden() { return problem(HttpStatus.FORBIDDEN, "Недостаточно прав для операции"); }
+
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ProblemDetail unauthorized() { return problem(HttpStatus.UNAUTHORIZED, "Неверный email или пароль"); }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail unexpected(Exception exception) {
         if (exception instanceof ErrorResponse response) {

@@ -11,6 +11,8 @@ $keys = switch ($Service) {
     'course-service' { @('COURSE_GATEWAY_TOKEN', 'COURSE_CLIENT_TOKEN', 'COURSE_DB_PASSWORD') }
     default { @() }
 }
+$keys = @($keys) + @('JWT_SECRET')
+if ($Service -eq 'user-service') { $keys += @('BOOTSTRAP_PASSWORD', 'BOOTSTRAP_EMAIL') }
 $envPath = Join-Path $root '.env'
 if (Test-Path -LiteralPath $envPath) {
     foreach ($line in Get-Content -LiteralPath $envPath) {

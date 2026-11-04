@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.location=file:../../config-repo/application.yml,file:../../config-repo/user-service.yml",
         "app.gateway.token=test-user-gateway-token-at-least-32-characters",
+        "app.jwt.secret=test-jwt-signing-secret-at-least-32-characters", "app.bootstrap.enabled=false",
         "spring.cloud.config.enabled=false", "eureka.client.enabled=false", "server.port=0"})
 @AutoConfigureWebTestClient
 @Testcontainers
@@ -43,6 +44,7 @@ class UserServiceIT {
         registry.add("spring.flyway.user", DB::getUsername);
         registry.add("spring.flyway.password", DB::getPassword);
     }
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder;
     @Autowired WebTestClient web;
     @Autowired DatabaseClient database;
     @Autowired UserRepository repository;
@@ -50,7 +52,7 @@ class UserServiceIT {
 
     @BeforeEach
     void clear() {
-        web = web.mutate().defaultHeader("X-Gateway-Token", "test-user-gateway-token-at-least-32-characters").build();
+        web = web.mutate().defaultHeader("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, 1, "SUPERVISOR")).defaultHeader("X-Gateway-Token", "test-user-gateway-token-at-least-32-characters").build();
         database.sql("TRUNCATE app_user RESTART IDENTITY").fetch().rowsUpdated().block(Duration.ofSeconds(5));
     }
 
@@ -86,7 +88,7 @@ class UserServiceIT {
     @Test
     void validatesDtoEntityDatabaseAndPageSize() {
         create("s@example.org");
-        web.post().uri("/api/v1/users").bodyValue(body("s@example.org", UserRole.STUDENT, true)).exchange().expectStatus().isEqualTo(409);
+        web.post().uri("/api/v1/users").bodyValue(createBody("s@example.org", UserRole.STUDENT, true)).exchange().expectStatus().isEqualTo(409);
         web.post().uri("/api/v1/users").bodyValue(Map.of("fullName", "", "email", "bad", "role", "STUDENT", "active", true))
                 .exchange().expectStatus().isBadRequest().expectBody().jsonPath("$.errors.email").exists();
         for (int size : List.of(0, 51, -1)) web.get().uri("/api/v1/users?size=" + size).exchange().expectStatus().isBadRequest();
@@ -140,13 +142,45 @@ class UserServiceIT {
         web.get().uri("/actuator/health").exchange().expectStatus().isOk();
     }
 
+    @Test
+    void jwtLoginRolesAndPasswordSecrecy() {
+        UserResponse student = create("login@example.org");
+        String hash = repository.findById(student.id()).block().getPasswordHash();
+        assertThat(hash).isNotEqualTo("TestPassword123!").startsWith("$2a$");
+        assertThat(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches("TestPassword123!", hash)).isTrue();
+        var anonymous = web.mutate().defaultHeaders(headers -> headers.remove("Authorization")).build();
+        anonymous.get().uri("/api/v1/users").exchange().expectStatus().isUnauthorized();
+        anonymous.get().uri("/api/v1/users").header("Authorization", "Bearer broken").exchange().expectStatus().isUnauthorized();
+        anonymous.post().uri("/api/v1/auth/login").bodyValue(Map.of("email", student.email(), "password", "wrong"))
+                .exchange().expectStatus().isUnauthorized();
+        var login = anonymous.post().uri("/api/v1/auth/login").bodyValue(Map.of("email", student.email(), "password", "TestPassword123!"))
+                .exchange().expectStatus().isOk().expectBody(ru.itmo.courses.user.auth.AuthController.TokenResponse.class).returnResult().getResponseBody();
+        var studentWeb = anonymous.mutate().defaultHeader("Authorization", "Bearer " + login.accessToken()).build();
+        studentWeb.get().uri("/api/v1/users/" + student.id()).exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.password").doesNotExist().jsonPath("$.passwordHash").doesNotExist();
+        studentWeb.post().uri("/api/v1/users").bodyValue(createBody("blocked@example.org", UserRole.SUPERVISOR, true))
+                .exchange().expectStatus().isForbidden();
+        studentWeb.put().uri("/api/v1/users/" + student.id()).bodyValue(body(student.email(), UserRole.SUPERVISOR, true))
+                .exchange().expectStatus().isForbidden();
+        var adminWeb = anonymous.mutate().defaultHeader("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, student.id(), "ADMIN")).build();
+        adminWeb.post().uri("/api/v1/users").bodyValue(createBody("admin-blocked@example.org", UserRole.STUDENT, true))
+                .exchange().expectStatus().isForbidden();
+        web.put().uri("/api/v1/users/" + student.id()).bodyValue(body(student.email(), UserRole.STUDENT, false)).exchange().expectStatus().isOk();
+        anonymous.post().uri("/api/v1/auth/login").bodyValue(Map.of("email", student.email(), "password", "TestPassword123!"))
+                .exchange().expectStatus().isUnauthorized();
+    }
+
     private UserResponse create(String email) {
-        var result = web.post().uri("/api/v1/users").bodyValue(body(email, UserRole.STUDENT, true)).exchange()
+        var result = web.post().uri("/api/v1/users").bodyValue(createBody(email, UserRole.STUDENT, true)).exchange()
                 .expectStatus().isCreated().expectBody(UserResponse.class).returnResult();
         UserResponse user = result.getResponseBody();
         assertThat(user).isNotNull();
         assertThat(result.getResponseHeaders().getFirst("Location")).isEqualTo("/api/v1/users/" + user.id());
         return user;
+    }
+
+    private Map<String, Object> createBody(String email, UserRole role, boolean active) {
+        return Map.of("fullName", "Student", "email", email, "role", role, "active", active, "password", "TestPassword123!");
     }
 
     private UserRequest body(String email, UserRole role, boolean active) {

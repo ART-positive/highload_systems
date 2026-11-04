@@ -1,5 +1,7 @@
 package ru.itmo.courses.enrollment.service;
 
+import org.springframework.security.access.AccessDeniedException;
+import ru.itmo.courses.common.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
@@ -32,16 +34,28 @@ public class EnrollmentService {
     private final Clock clock;
 
     public Page<EnrollmentResponse> list(Long studentId, Long courseId, EnrollmentStatus status, int page, int size) {
+        if (CurrentUser.hasRole("STUDENT")) {
+            if (studentId != null) CurrentUser.owner(studentId);
+            studentId = CurrentUser.id();
+        } else if (CurrentUser.hasRole("PROFESSOR")) {
+            if (courseId == null) throw new AccessDeniedException("Укажите свой courseId");
+            var course = courses.findById(courseId).orElseThrow(() -> new NotFoundException("Курс не найден"));
+            CurrentUser.owner(course.getProfessorId());
+        }
         return enrollments.search(studentId, courseId, status, Pagination.page(page, size)).map(this::toResponse);
     }
 
     public EnrollmentResponse get(long id) {
-        return toResponse(find(id));
+        Enrollment enrollment = find(id);
+        CurrentUser.owner(CurrentUser.hasRole("PROFESSOR")
+                ? enrollment.getCourse().getProfessorId() : enrollment.getStudentId());
+        return toResponse(enrollment);
     }
 
     /** Блокировка курса перед проверкой мест защищает от одновременного зачисления сверх лимита. */
     @Transactional
     public Registration enroll(EnrollmentRequest request) {
+        CurrentUser.owner(request.studentId());
         Course course = courses.findLockedById(request.courseId())
                 .orElseThrow(() -> new NotFoundException("Курс " + request.courseId() + " не найден"));
         if (course.getStatus() != CourseStatus.ENROLLMENT_OPEN
@@ -67,6 +81,7 @@ public class EnrollmentService {
     @Transactional
     public EnrollmentResponse grade(long id, int grade) {
         Enrollment enrollment = lockedEnrollment(id);
+        CurrentUser.owner(enrollment.getCourse().getProfessorId());
         if (enrollment.getCourse().getStatus() != CourseStatus.IN_PROGRESS
                 || enrollment.getStatus() != EnrollmentStatus.ENROLLED) {
             throw new ConflictException("Оценка выставляется участнику только во время обучения");
@@ -82,6 +97,7 @@ public class EnrollmentService {
     @Transactional
     public void drop(long id) {
         Enrollment enrollment = lockedEnrollment(id);
+        CurrentUser.owner(enrollment.getStudentId());
         if (enrollment.getStatus() == EnrollmentStatus.DROPPED) {
             return;
         }

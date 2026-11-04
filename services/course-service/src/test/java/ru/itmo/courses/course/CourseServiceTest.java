@@ -36,8 +36,12 @@ class CourseServiceTest {
     @Mock private EnrollmentRepository enrollments;
     private CourseService service;
 
+    @org.junit.jupiter.api.AfterEach void clearSecurity() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+
     @BeforeEach
     void setUp() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("1", "", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_SUPERVISOR"))));
         service = new CourseService(courses, users, programs, enrollments,
                 Clock.fixed(Instant.parse("2026-01-10T12:00:00Z"), ZoneOffset.UTC));
     }

@@ -1,4 +1,4 @@
-name: Verify laboratory 2
+name: Verify laboratory 3
 
 on:
   push:
@@ -26,9 +26,9 @@ jobs:
         env:
           COMPOSE_BAKE: 'false'
         run: docker compose up -d --build --wait --wait-timeout 240
-      - name: Gateway, discovery and dependency recovery scenario
+      - name: JWT, roles and ownership scenario
         shell: pwsh
-        run: ./scripts/verify-lab2.ps1 -ExerciseFailure
+        run: ./scripts/verify-lab3.ps1
       - name: Container diagnostics
         if: always()
         run: docker compose logs --no-color --tail 100

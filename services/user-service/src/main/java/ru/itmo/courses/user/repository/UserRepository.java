@@ -8,6 +8,9 @@ import reactor.core.publisher.Mono;
 import ru.itmo.courses.user.model.AppUser;
 
 public interface UserRepository extends ReactiveCrudRepository<AppUser, Long> {
+    Mono<AppUser> findByEmail(String email);
+    Mono<Boolean> existsByRole(ru.itmo.courses.user.model.UserRole role);
+
     Flux<AppUser> findAllBy(Pageable pageable);
 
     @Query("SELECT * FROM app_user WHERE id = :id FOR UPDATE")

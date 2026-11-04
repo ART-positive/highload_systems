@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.*;
         "spring.config.location=file:../../config-repo/application.yml,file:../../config-repo/course-service.yml",
         "app.gateway.token=test-course-gateway-token-at-least-32-characters",
         "app.gateway.client-token=test-course-client-token-at-least-32-characters",
+        "app.jwt.secret=test-jwt-signing-secret-at-least-32-characters", "app.bootstrap.enabled=false",
         "spring.cloud.config.enabled=false", "eureka.client.enabled=false", "server.port=0",
         "resilience4j.circuitbreaker.instances.userDirectory.wait-duration-in-open-state=1s"})
 @AutoConfigureWebTestClient
@@ -99,6 +100,7 @@ class CourseServiceIT {
     static class TimeConfiguration {
         @Bean @Primary MutableClock testClock() { return new MutableClock(); }
     }
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder;
     @Autowired WebTestClient web;
     @Autowired JdbcTemplate jdbc;
     @Autowired CourseService courses;
@@ -108,14 +110,18 @@ class CourseServiceIT {
     @Autowired BlockingExecutor blocking;
     @Autowired CircuitBreakerRegistry breakers;
 
+    @org.junit.jupiter.api.AfterEach void clearSecurity() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+
     @BeforeEach void reset() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("1", "", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_SUPERVISOR"))));
         jdbc.execute("TRUNCATE enrollment, course_program, course, study_program RESTART IDENTITY CASCADE");
         clock.set("2026-01-10T12:00:00Z");
         userStatus.set(200);
         delayMillis.set(0);
         requests.set(0);
         breakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
-        web = web.mutate().defaultHeader("X-Gateway-Token", "test-course-gateway-token-at-least-32-characters")
+        web = web.mutate().defaultHeader("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, 1, "SUPERVISOR")).defaultHeader("X-Gateway-Token", "test-course-gateway-token-at-least-32-characters")
                 .responseTimeout(Duration.ofSeconds(10)).build();
     }
 
@@ -309,6 +315,22 @@ class CourseServiceIT {
         web.get().uri("/actuator/health").exchange().expectStatus().isOk();
     }
 
+    @Test void rolesAndOwnershipRestrictBusinessOperations() {
+        long course = createCourse(3);
+        var student = web.mutate().defaultHeaders(headers -> headers.set("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, 2, "STUDENT"))).build();
+        student.post().uri("/api/v1/courses").bodyValue(courseBody(3)).exchange().expectStatus().isForbidden();
+        student.post().uri("/api/v1/enrollments").bodyValue(new EnrollmentRequest(3L, course)).exchange().expectStatus().isForbidden();
+        var otherProfessor = web.mutate().defaultHeaders(headers -> headers.set("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, 99, "PROFESSOR"))).build();
+        otherProfessor.patch().uri("/api/v1/courses/" + course + "/status").bodyValue(Map.of("status", "ENROLLMENT_OPEN"))
+            .exchange().expectStatus().isForbidden();
+        var owner = web.mutate().defaultHeaders(headers -> headers.set("Authorization", "Bearer " + ru.itmo.courses.common.security.JwtTokens.issue(jwtEncoder, 1, "PROFESSOR"))).build();
+        owner.patch().uri("/api/v1/courses/" + course + "/status").bodyValue(Map.of("status", "ENROLLMENT_OPEN"))
+            .exchange().expectStatus().isOk();
+        student.post().uri("/api/v1/enrollments").bodyValue(new EnrollmentRequest(2L, course)).exchange().expectStatus().isCreated();
+        student.get().uri("/api/v1/enrollments").exchange().expectStatus().isOk().expectBody().jsonPath("$[0].studentId").isEqualTo(2);
+        student.get().uri("/api/v1/enrollments?studentId=3").exchange().expectStatus().isForbidden();
+    }
+
     private CourseRequest courseBody(int capacity) {
         return new CourseRequest("Java","",1L,capacity,LocalDate.of(2026,1,11),LocalDate.of(2026,2,11));
     }
@@ -329,13 +351,15 @@ class CourseServiceIT {
         catch(ConflictException ex) { return false; }
     }
     private List<Boolean> concurrently(Callable<Boolean> first,Callable<Boolean> second) throws Exception {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         var ready=new CountDownLatch(2);
         var start=new CountDownLatch(1);
         try(var executor=Executors.newFixedThreadPool(2)) {
             var futures=List.of(first,second).stream().map(task->executor.submit(()->{
                 ready.countDown();
                 if(!start.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("Не удалось запустить конкурентный тест");
-                return task.call();
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+                try { return task.call(); } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
             })).toList();
             assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();
             start.countDown();

@@ -1,5 +1,7 @@
 package ru.itmo.courses.common.config;
 
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -19,7 +21,13 @@ public class BlockingExecutor {
 
     public <T> Mono<T> call(Callable<T> action) {
         // Spring-прокси сервиса и вся JPA-транзакция выполняются в одном рабочем потоке.
-        return Mono.fromCallable(action).subscribeOn(scheduler);
+        return ReactiveSecurityContextHolder.getContext()
+                .defaultIfEmpty(SecurityContextHolder.createEmptyContext())
+                .flatMap(context -> Mono.fromCallable(() -> {
+                    SecurityContextHolder.setContext(context);
+                    try { return action.call(); }
+                    finally { SecurityContextHolder.clearContext(); }
+                }).subscribeOn(scheduler));
     }
 
     @PreDestroy

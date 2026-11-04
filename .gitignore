@@ -6,6 +6,3 @@ work/
 .env
 *.log
 .DS_Store
-docs/
-*.[mM][dD]
-!/README.md

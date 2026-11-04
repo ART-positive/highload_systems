@@ -1,5 +1,8 @@
 package ru.itmo.courses.user.service;
 
+import reactor.core.scheduler.Schedulers;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import ru.itmo.courses.user.dto.CreateUserRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -20,6 +23,7 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class UserService {
     private final UserRepository users;
+    private final PasswordEncoder passwords;
 
     public Mono<Page<UserResponse>> list(int page, int size) {
         var pageable = Pagination.page(page, size);
@@ -31,9 +35,13 @@ public class UserService {
         return users.findById(id).switchIfEmpty(Mono.error(missing(id))).map(this::toResponse);
     }
 
-    public Mono<UserResponse> create(UserRequest request) {
-        return users.save(new AppUser(request.fullName().strip(), normalizeEmail(request.email()),
-                request.role(), request.active())).map(this::toResponse);
+    public Mono<UserResponse> create(CreateUserRequest request) {
+        return Mono.fromCallable(() -> passwords.encode(request.password())).subscribeOn(Schedulers.boundedElastic())
+            .flatMap(hash -> {
+                var user = new AppUser(request.fullName().strip(), normalizeEmail(request.email()), request.role(), request.active());
+                user.setPasswordHash(hash);
+                return users.save(user);
+            }).map(this::toResponse);
     }
 
     @Transactional
@@ -48,6 +56,15 @@ public class UserService {
             user.setActive(request.active());
             return users.save(user);
         }).map(this::toResponse);
+    }
+
+    @Transactional
+    public Mono<Void> changePassword(long id, String password) {
+        return Mono.fromCallable(() -> passwords.encode(password)).subscribeOn(Schedulers.boundedElastic())
+            .flatMap(hash -> locked(id).flatMap(user -> {
+                user.setPasswordHash(hash);
+                return users.save(user);
+            })).then();
     }
 
     @Transactional

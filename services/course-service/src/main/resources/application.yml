@@ -7,3 +7,6 @@ app:
   gateway:
     token: ${COURSE_GATEWAY_TOKEN}
     client-token: ${COURSE_CLIENT_TOKEN}
+
+  jwt:
+    secret: ${JWT_SECRET}

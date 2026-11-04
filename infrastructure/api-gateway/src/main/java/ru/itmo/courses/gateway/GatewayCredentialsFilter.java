@@ -33,7 +33,7 @@ public class GatewayCredentialsFilter implements GlobalFilter, Ordered {
         }
         Assert.isTrue(!userToken.equals(courseToken) && !userToken.equals(courseClientToken)
                 && !courseToken.equals(courseClientToken), "Gateway tokens must be different");
-        this.tokens = Map.of("users", userToken, "user-docs", userToken, "user-reference", userToken,
+        this.tokens = Map.of("users", userToken, "user-docs", userToken, "user-reference", userToken, "auth", userToken,
                 "courses", courseToken, "course-docs", courseToken);
         this.courseClientToken = courseClientToken.getBytes(StandardCharsets.UTF_8);
     }

@@ -8,3 +8,6 @@ app:
     user-token: ${USER_GATEWAY_TOKEN}
     course-token: ${COURSE_GATEWAY_TOKEN}
     course-client-token: ${COURSE_CLIENT_TOKEN}
+
+  jwt:
+    secret: ${JWT_SECRET}

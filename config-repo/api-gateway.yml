@@ -9,6 +9,10 @@ spring:
             connect-timeout: 2000
             response-timeout: 10s
           routes:
+            - id: auth
+              uri: lb://user-service
+              predicates:
+                - Path=/api/v1/auth/**
             - id: user-reference
               uri: lb://user-service
               predicates:

@@ -1,5 +1,6 @@
 package ru.itmo.courses.user.controller;
 
+import ru.itmo.courses.user.dto.CreateUserRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -69,7 +70,7 @@ public class UserController {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = UserResponse.class)),
             description = "Создано; Location содержит адрес записи")
-    public Mono<UserResponse> createUser(@Valid @RequestBody UserRequest request, ServerHttpResponse response) {
+    public Mono<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request, ServerHttpResponse response) {
         return service.create(request)
                 .doOnNext(user -> response.getHeaders().setLocation(URI.create("/api/v1/users/" + user.id())));
     }
@@ -81,6 +82,18 @@ public class UserController {
                     schema = @Schema(implementation = UserResponse.class)))
     public Mono<UserResponse> updateUser(@PathVariable @Positive long id, @Valid @RequestBody UserRequest request) {
         return service.update(id, request);
+    }
+
+    @PutMapping("/{id}/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Установить пароль пользователя (только супервайзер)")
+    public Mono<Void> changePassword(@PathVariable @Positive long id, @Valid @RequestBody PasswordRequest request) {
+        return service.changePassword(id, request.password());
+    }
+
+    public record PasswordRequest(@com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min=10, max=72) String password) {
+        @Override public String toString() { return "PasswordRequest[hidden]"; }
     }
 
     @DeleteMapping("/{id}")

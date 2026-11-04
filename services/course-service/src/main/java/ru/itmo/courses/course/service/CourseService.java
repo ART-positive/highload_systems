@@ -1,5 +1,6 @@
 package ru.itmo.courses.course.service;
 
+import ru.itmo.courses.common.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Slice;
@@ -58,6 +59,7 @@ public class CourseService {
 
     @Transactional
     public CourseResponse create(CourseRequest request) {
+        CurrentUser.owner(request.professorId());
         requireFutureStart(request.startDate());
         long professorId = activeProfessor(request.professorId());
         return toResponse(courses.save(new Course(professorId, request.title().strip(), request.description(),
@@ -68,6 +70,7 @@ public class CourseService {
     public CourseResponse update(long id, CourseRequest request) {
         Course course = locked(id);
         requireState(course, CourseStatus.DRAFT);
+        CurrentUser.owner(request.professorId());
         requireFutureStart(request.startDate());
         course.setProfessorId(activeProfessor(request.professorId()));
         course.setTitle(request.title().strip());
@@ -144,7 +147,9 @@ public class CourseService {
     }
 
     private Course locked(long id) {
-        return courses.findLockedById(id).orElseThrow(() -> missing(id));
+        Course course = courses.findLockedById(id).orElseThrow(() -> missing(id));
+        CurrentUser.owner(course.getProfessorId());
+        return course;
     }
 
     private long activeProfessor(long id) {

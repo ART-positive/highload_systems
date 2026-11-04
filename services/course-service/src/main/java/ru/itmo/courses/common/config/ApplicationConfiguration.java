@@ -23,12 +23,14 @@ public class ApplicationConfiguration {
 
     @Bean
     public OpenAPI openAPI() {
-        OpenAPI api = new OpenAPI().addServersItem(new Server().url("/")).info(new Info()
+        OpenAPI api = new OpenAPI().components(new io.swagger.v3.oas.models.Components().addSecuritySchemes("bearerAuth",
+                new io.swagger.v3.oas.models.security.SecurityScheme().type(io.swagger.v3.oas.models.security.SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
+                .addSecurityItem(new io.swagger.v3.oas.models.security.SecurityRequirement().addList("bearerAuth")).addServersItem(new Server().url("/")).info(new Info()
                 .title("University Course Management API")
-                .version("1.0")
-                .description("Лабораторная №2. Сервис курсов, программ и зачислений. Все списки ограничены 50 записями. "
+                .version("3.0")
+                .description("Лабораторная №3. Сервис курсов, программ и зачислений. Все списки ограничены 50 записями. "
                         + "Страничные ответы содержат X-Total-Count; каталог /api/v1/courses/scroll — курсор без общего количества. "
-                        + "Роли являются бизнес-атрибутами пользователей, идентичность вызывающего не проверяется."));
+                        + "Доступ проверяется по JWT, роли и владельцу записи."));
         // Wildcard в контроллере скрывает параметр типа, поэтому регистрируем схему курсора явно.
         ResolvedSchema cursorSchema = ModelConverters.getInstance().resolveAsResolvedSchema(new AnnotatedType(
                 new ParameterizedTypeReference<CursorResponse<CourseResponse>>() { }.getType()).resolveAsRef(true));
