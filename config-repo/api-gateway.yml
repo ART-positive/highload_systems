@@ -40,6 +40,7 @@ spring:
                 - SetPath=/v3/api-docs
 springdoc:
   swagger-ui:
+    persist-authorization: true
     urls:
       - name: Пользователи — R2DBC
         url: /docs/users

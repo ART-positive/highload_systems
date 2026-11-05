@@ -21,6 +21,10 @@ docker compose ps
 Swagger: http://localhost:18080/swagger-ui/index.html
 В Swagger выберите документацию пользователей, вызовите POST /api/v1/auth/login,
 скопируйте accessToken, нажмите Authorize и вставьте токен без слова Bearer.
+Swagger сохраняет авторизацию при обновлении страницы и переключении описаний API:
+в Gateway включено `springdoc.swagger-ui.persist-authorization=true`, а обе спецификации
+используют одну схему `bearerAuth`. Для смены пользователя нажмите Authorize → Logout
+и введите новый JWT. Сохранение в браузере не продлевает срок действия токена.
 
 Остановить приложения (данные сохраняются):
 
