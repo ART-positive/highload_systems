@@ -3,7 +3,7 @@ $envPath = Join-Path $PSScriptRoot '../.env'
 $lines = if (Test-Path -LiteralPath $envPath) { @(Get-Content -LiteralPath $envPath) } else { @() }
 $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try {
-    foreach ($name in @('USER_GATEWAY_TOKEN', 'COURSE_GATEWAY_TOKEN', 'COURSE_CLIENT_TOKEN', 'JWT_SECRET', 'BOOTSTRAP_PASSWORD')) {
+    foreach ($name in @('USER_GATEWAY_TOKEN', 'COURSE_GATEWAY_TOKEN', 'COURSE_CLIENT_TOKEN', 'JWT_SECRET', 'BOOTSTRAP_PASSWORD', 'FILE_GATEWAY_TOKEN', 'NOTIFICATION_GATEWAY_TOKEN')) {
         $existing = @($lines | Where-Object { $_ -match "^${name}=.+$" })
         if ($existing.Count -gt 0) { continue }
         $bytes = New-Object byte[] 32

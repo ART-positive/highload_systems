@@ -1,18 +1,25 @@
 package ru.itmo.courses.user.repository;
 
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.r2dbc.repository.Query;
-import org.springframework.data.repository.reactive.ReactiveCrudRepository;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
+import reactor.core.publisher.*;
+
+import ru.itmo.courses.common.application.PageQuery;
 import ru.itmo.courses.user.model.AppUser;
+import ru.itmo.courses.user.model.UserRole;
 
-public interface UserRepository extends ReactiveCrudRepository<AppUser, Long> {
+public interface UserRepository {
+    Mono<AppUser> findById(Long id);
+
     Mono<AppUser> findByEmail(String email);
-    Mono<Boolean> existsByRole(ru.itmo.courses.user.model.UserRole role);
 
-    Flux<AppUser> findAllBy(Pageable pageable);
+    Mono<Boolean> existsByRole(UserRole role);
 
-    @Query("SELECT * FROM app_user WHERE id = :id FOR UPDATE")
+    Flux<AppUser> findAllBy(PageQuery pageable);
+
     Mono<AppUser> findLockedById(long id);
+
+    Mono<AppUser> save(AppUser user);
+
+    Mono<Void> delete(AppUser user);
+
+    Mono<Long> count();
 }

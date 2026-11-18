@@ -1,92 +1,61 @@
 package ru.itmo.courses.course.model;
 
-import lombok.AccessLevel;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
-import jakarta.persistence.ManyToMany;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import ru.itmo.courses.enrollment.model.Enrollment;
+import ru.itmo.courses.program.model.StudyProgram;
+
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
-import ru.itmo.courses.program.model.StudyProgram;
-import ru.itmo.courses.enrollment.model.Enrollment;
 
-@Entity
-@Table(name = "course")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Course {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotNull
-    @Positive
-    @Column(name = "professor_id", nullable = false)
-    @Setter
-    private Long professorId;
+    @NotNull @Positive @Setter private Long professorId;
 
     @NotBlank
     @Size(max = 200)
-    @Column(nullable = false, length = 200)
     @Setter
     private String title;
 
     @NotNull
     @Size(max = 4000)
-    @Column(nullable = false, length = 4000)
     @Setter
     private String description;
 
-    @Positive
-    @Column(nullable = false)
-    @Setter
-    private int capacity;
+    @Positive @Setter private int capacity;
 
-    @NotNull
-    @Column(nullable = false)
-    @Setter
-    private LocalDate startDate;
+    @NotNull @Setter private LocalDate startDate;
 
-    @NotNull
-    @Column(nullable = false)
-    @Setter
-    private LocalDate endDate;
+    @NotNull @Setter private LocalDate endDate;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    @Setter
-    private CourseStatus status;
+    @NotNull @Setter private CourseStatus status;
 
-    @ManyToMany
-    @JoinTable(name = "course_program",
-            joinColumns = @JoinColumn(name = "course_id"),
-            inverseJoinColumns = @JoinColumn(name = "program_id"))
     private Set<StudyProgram> programs = new HashSet<>();
 
-    @OneToMany(mappedBy = "course")
     @Getter(AccessLevel.NONE)
     private Set<Enrollment> enrollments = new HashSet<>();
 
-    public Course(Long professorId, String title, String description, int capacity, LocalDate startDate,
-            LocalDate endDate, CourseStatus status) {
+    public Course(
+            Long professorId,
+            String title,
+            String description,
+            int capacity,
+            LocalDate startDate,
+            LocalDate endDate,
+            CourseStatus status) {
         this.professorId = professorId;
         this.title = title;
         this.description = description;

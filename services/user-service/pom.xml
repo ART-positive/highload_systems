@@ -9,6 +9,7 @@
     </parent>
     <artifactId>user-service</artifactId>
     <dependencies>
+<dependency><groupId>ru.itmo</groupId><artifactId>messaging</artifactId><version>${project.version}</version></dependency>
         <dependency>
             <groupId>ru.itmo</groupId>
             <artifactId>common</artifactId>

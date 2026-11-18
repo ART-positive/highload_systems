@@ -9,6 +9,26 @@ spring:
             connect-timeout: 2000
             response-timeout: 10s
           routes:
+            - id: files
+              uri: lb://file-service
+              predicates:
+                - Path=/api/v1/files,/api/v1/files/**
+            - id: notifications
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/v1/notifications,/api/v1/notifications/**
+            - id: file-docs
+              uri: lb://file-service
+              predicates:
+                - Path=/docs/files
+              filters:
+                - SetPath=/v3/api-docs
+            - id: notification-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/docs/notifications
+              filters:
+                - SetPath=/v3/api-docs
             - id: auth
               uri: lb://user-service
               predicates:
@@ -42,6 +62,10 @@ springdoc:
   swagger-ui:
     persist-authorization: true
     urls:
+      - name: Файлы
+        url: /docs/files
+      - name: Уведомления
+        url: /docs/notifications
       - name: Пользователи — R2DBC
         url: /docs/users
       - name: Курсы и зачисления — JPA

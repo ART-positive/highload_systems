@@ -1,7 +1,9 @@
 FROM maven:3.9.11-eclipse-temurin-25 AS build
+ENV MAVEN_OPTS=-Xmx512m
 WORKDIR /build
 COPY pom.xml .
 COPY common common
+COPY messaging messaging
 COPY infrastructure infrastructure
 COPY services services
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests

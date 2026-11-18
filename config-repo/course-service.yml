@@ -42,6 +42,8 @@ resilience4j:
           - ru.itmo.courses.common.exception.NotFoundException
           - ru.itmo.courses.common.exception.ConflictException
 app:
+  outbox:
+    jdbc: true
   blocking:
     threads: 16
     queue-capacity: 100

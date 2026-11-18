@@ -6,6 +6,8 @@ x-java: &java
   environment: &environment
     CONFIG_SERVER_URL: http://config-server:8888
     EUREKA_URL: http://discovery-server:8761/eureka/
+    KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    MESSAGING_ENABLED: "true"
     JWT_SECRET: ${JWT_SECRET:?Run scripts/init-gateway-secrets.ps1 first}
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65
   mem_limit: 640m
@@ -129,6 +131,8 @@ services:
       USER_GATEWAY_TOKEN: ${USER_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
       COURSE_GATEWAY_TOKEN: ${COURSE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
       COURSE_CLIENT_TOKEN: ${COURSE_CLIENT_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      FILE_GATEWAY_TOKEN: ${FILE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      NOTIFICATION_GATEWAY_TOKEN: ${NOTIFICATION_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
     networks:
       - public
       - backend
@@ -144,6 +148,217 @@ services:
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
 
+  notification-db:
+    image: postgres:17.9-alpine
+    networks: [backend]
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notification_app
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_local_password}
+    volumes: [notification_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_app -d notifications"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  notification-service:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: services/notification-service
+    environment:
+      <<: *environment
+      NOTIFICATION_JDBC_URL: jdbc:postgresql://notification-db:5432/notifications
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_local_password}
+      NOTIFICATION_GATEWAY_TOKEN: ${NOTIFICATION_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_TLS: ${SMTP_TLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-courses@example.org}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      notification-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header X-Gateway-Token:$${NOTIFICATION_GATEWAY_TOKEN} http://127.0.0.1:8083/actuator/health"]
+  file-db:
+    image: postgres:17.9-alpine
+    networks: [backend]
+    environment:
+      POSTGRES_DB: files
+      POSTGRES_USER: file_app
+      POSTGRES_PASSWORD: ${FILE_DB_PASSWORD:-file_local_password}
+    volumes: [file_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U file_app -d files"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  file-service:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: services/file-service
+    environment:
+      <<: *environment
+      FILE_JDBC_URL: jdbc:postgresql://file-db:5432/files
+      FILE_DB_PASSWORD: ${FILE_DB_PASSWORD:-file_local_password}
+      FILE_GATEWAY_TOKEN: ${FILE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      file-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header X-Gateway-Token:$${FILE_GATEWAY_TOKEN} http://127.0.0.1:8084/actuator/health"]
+  kafka-storage-init:
+    image: apache/kafka:4.1.1
+    user: "0:0"
+    networks: [backend]
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["chown -R 1000:1000 /data/kafka-1 /data/kafka-2 /data/kafka-3"]
+    volumes:
+      - kafka_1_data:/data/kafka-1
+      - kafka_2_data:/data/kafka-2
+      - kafka_3_data:/data/kafka-3
+  kafka-1:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_1_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-2:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_2_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-3:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_3_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-init:
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in user-events course-events file-events events.DLT; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 3 --config min.insync.replicas=2
+        done
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    networks: [backend,public]
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes: [mailpit_data:/data]
+
 networks:
   public:
   backend:
@@ -154,3 +369,9 @@ networks:
 volumes:
   user_data:
   course_data:
+  notification_data:
+  file_data:
+  kafka_1_data:
+  kafka_2_data:
+  kafka_3_data:
+  mailpit_data:

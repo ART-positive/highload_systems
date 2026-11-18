@@ -1,17 +1,23 @@
 package ru.itmo.courses.program.repository;
 
-import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
-import ru.itmo.courses.program.model.StudyProgram;
+import ru.itmo.courses.common.application.PageQuery;
+import ru.itmo.courses.common.application.PageResult;
+import ru.itmo.courses.program.model.*;
 
 import java.util.Optional;
 
-public interface ProgramRepository extends JpaRepository<StudyProgram, Long> {
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+public interface ProgramRepository {
+    Optional<StudyProgram> findById(Long id);
+
+    <S extends StudyProgram> S save(S entity);
+
+    void delete(StudyProgram entity);
+
+    boolean existsById(Long id);
+
     Optional<StudyProgram> findLockedById(long id);
 
-    Page<StudyProgram> findByCoursesId(long courseId, Pageable pageable);
+    PageResult<StudyProgram> findAll(PageQuery pageable);
+
+    PageResult<StudyProgram> findByCoursesId(long courseId, PageQuery pageable);
 }

@@ -11,14 +11,17 @@
     <artifactId>course-management</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>Course Management — laboratory 3</name>
+    <name>Course Management — laboratory 4</name>
     <modules>
         <module>common</module>
+        <module>messaging</module>
         <module>infrastructure/config-server</module>
         <module>infrastructure/discovery-server</module>
         <module>infrastructure/api-gateway</module>
         <module>services/user-service</module>
         <module>services/course-service</module>
+        <module>services/notification-service</module>
+        <module>services/file-service</module>
     </modules>
     <properties>
         <java.version>25</java.version>

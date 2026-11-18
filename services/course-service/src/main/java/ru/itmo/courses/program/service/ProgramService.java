@@ -1,10 +1,9 @@
 package ru.itmo.courses.program.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import ru.itmo.courses.common.api.Pagination;
+
+import ru.itmo.courses.common.application.PageQuery;
+import ru.itmo.courses.common.application.PageResult;
 import ru.itmo.courses.common.exception.ConflictException;
 import ru.itmo.courses.common.exception.NotFoundException;
 import ru.itmo.courses.course.repository.CourseRepository;
@@ -13,35 +12,37 @@ import ru.itmo.courses.program.dto.ProgramResponse;
 import ru.itmo.courses.program.model.StudyProgram;
 import ru.itmo.courses.program.repository.ProgramRepository;
 
-@Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class ProgramService {
     private final ProgramRepository programs;
     private final CourseRepository courses;
 
-    public Page<ProgramResponse> list(int page, int size) {
-        return programs.findAll(Pagination.page(page, size)).map(ProgramService::toResponse);
+    public PageResult<ProgramResponse> list(int page, int size) {
+        return programs.findAll(PageQuery.page(page, size)).map(ProgramService::toResponse);
     }
 
-    public Page<ProgramResponse> listForCourse(long courseId, int page, int size) {
+    public PageResult<ProgramResponse> listForCourse(long courseId, int page, int size) {
         if (!courses.existsById(courseId)) {
             throw new NotFoundException("Курс " + courseId + " не найден");
         }
-        return programs.findByCoursesId(courseId, Pagination.page(page, size)).map(ProgramService::toResponse);
+        return programs.findByCoursesId(courseId, PageQuery.page(page, size))
+                .map(ProgramService::toResponse);
     }
 
     public ProgramResponse get(long id) {
         return toResponse(programs.findById(id).orElseThrow(() -> missing(id)));
     }
 
-    @Transactional
     public ProgramResponse create(ProgramRequest request) {
-        return toResponse(programs.save(new StudyProgram(request.code(), request.name().strip(),
-                request.description(), request.archived())));
+        return toResponse(
+                programs.save(
+                        new StudyProgram(
+                                request.code(),
+                                request.name().strip(),
+                                request.description(),
+                                request.archived())));
     }
 
-    @Transactional
     public ProgramResponse update(long id, ProgramRequest request) {
         StudyProgram program = programs.findLockedById(id).orElseThrow(() -> missing(id));
         program.setCode(request.code());
@@ -51,11 +52,11 @@ public class ProgramService {
         return toResponse(program);
     }
 
-    @Transactional
     public void delete(long id) {
         StudyProgram program = programs.findLockedById(id).orElseThrow(() -> missing(id));
         if (courses.existsByProgramsId(id)) {
-            throw new ConflictException("Программа содержит курсы. Архивируйте её через archived=true");
+            throw new ConflictException(
+                    "Программа содержит курсы. Архивируйте её через archived=true");
         }
         programs.delete(program);
     }
@@ -65,7 +66,11 @@ public class ProgramService {
     }
 
     private static ProgramResponse toResponse(StudyProgram program) {
-        return new ProgramResponse(program.getId(), program.getCode(), program.getName(),
-                program.getDescription(), program.isArchived());
+        return new ProgramResponse(
+                program.getId(),
+                program.getCode(),
+                program.getName(),
+                program.getDescription(),
+                program.isArchived());
     }
 }
