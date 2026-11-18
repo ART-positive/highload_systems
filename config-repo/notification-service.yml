@@ -23,6 +23,7 @@ app:
     jdbc: false
 
   mail-from: ${MAIL_FROM:courses@example.org}
+  mail-redirect-to: ${MAIL_REDIRECT_TO:}
 
 management:
   health:

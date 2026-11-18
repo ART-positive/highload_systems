@@ -179,6 +179,7 @@ services:
       SMTP_AUTH: ${SMTP_AUTH:-false}
       SMTP_TLS: ${SMTP_TLS:-false}
       MAIL_FROM: ${MAIL_FROM:-courses@example.org}
+      MAIL_REDIRECT_TO: ${MAIL_REDIRECT_TO:-}
     depends_on:
       discovery-server:
         condition: service_healthy
@@ -351,6 +352,20 @@ services:
         for topic in user-events course-events file-events events.DLT; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 3 --config min.insync.replicas=2
         done
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.0
+    profiles: [tools]
+    networks: [backend,public]
+    ports: ["127.0.0.1:${KAFKA_UI_PORT:-8090}:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: course-management
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    mem_limit: 512m
+    depends_on:
+      kafka-1:
+        condition: service_healthy
   mailpit:
     image: axllent/mailpit:v1.27.4
     networks: [backend,public]

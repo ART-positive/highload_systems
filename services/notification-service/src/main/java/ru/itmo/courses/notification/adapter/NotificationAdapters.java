@@ -11,13 +11,21 @@ import ru.itmo.courses.notification.application.*;
 public class NotificationAdapters {
     @Bean
     MailDelivery mailDelivery(
-            JavaMailSender sender, @Value("${app.mail-from:courses@example.org}") String from) {
+            JavaMailSender sender,
+            @Value("${app.mail-from:courses@example.org}") String from,
+            @Value("${app.mail-redirect-to:}") String redirectTo) {
         return notification -> {
             var mail = new SimpleMailMessage();
             mail.setFrom(from);
-            mail.setTo(notification.email());
+            mail.setTo(redirectTo.isBlank() ? notification.email() : redirectTo.strip());
             mail.setSubject(notification.type());
-            mail.setText(notification.message());
+            mail.setText(
+                    redirectTo.isBlank()
+                            ? notification.message()
+                            : "Получатель в системе: "
+                                    + notification.email()
+                                    + "\n\n"
+                                    + notification.message());
             sender.send(mail);
         };
     }

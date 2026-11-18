@@ -20,6 +20,7 @@ docker compose ps -a
 
 - Swagger всех четырёх бизнес-сервисов: http://localhost:18080/swagger-ui/index.html
 - Письма в локальном Mailpit: http://localhost:8025
+- Kafka UI: http://localhost:8090 (отдельно запустить `docker compose --profile tools up -d kafka-ui`).
 - Супервайзер: `BOOTSTRAP_EMAIL` (по умолчанию `supervisor@example.org`) и
   `BOOTSTRAP_PASSWORD` в `.env`. Посмотреть локально: `notepad .env`.
 - Генератор дописывает ключи файлового и notification-сервиса; старые ключи не меняет.
@@ -261,6 +262,12 @@ docker compose -f docker-compose.yml -f docker-compose.smtp.yml up -d notificati
 API остаётся за Gateway. Остальные сервисы сохраняют изолированную backend-сеть.
 Для возврата к Mailpit удалите SMTP-настройки из `.env` и выполните
 `docker compose up -d notification-service`.
+
+Для перенаправления всех писем стенда на один адрес задайте `MAIL_REDIRECT_TO`.
+Например, `MAIL_REDIRECT_TO=artem233523@gmail.com`. Исходный получатель будет указан
+в теле письма. На личные списки уведомлений и права доступа перенаправление не влияет.
+Пустое значение сохраняет обычную отправку каждому пользователю.
+Подробный пример Gmail и разбор кода: [LAB4-EXPLAINED.md](LAB4-EXPLAINED.md).
 
 ## Ограничения и гарантии
 
