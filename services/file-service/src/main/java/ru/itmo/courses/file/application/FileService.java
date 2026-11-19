@@ -12,10 +12,12 @@ public class FileService {
     public static final int MAX_SIZE = 5 * 1024 * 1024;
     private final FileStore store;
     private final EventOutbox events;
+    private final FileContentStore content;
 
-    public FileService(FileStore store, EventOutbox events) {
+    public FileService(FileStore store, EventOutbox events, FileContentStore content) {
         this.store = store;
         this.events = events;
+        this.content = content;
     }
 
     public FileMetadata upload(long ownerId, String filename, byte[] bytes) {
@@ -33,7 +35,8 @@ public class FileService {
                         "application/octet-stream",
                         bytes.length,
                         Instant.now());
-        store.save(new StoredFile(metadata, bytes));
+        content.save(metadata.id(), bytes);
+        store.save(metadata);
         events.append(
                 "file-events",
                 IntegrationEvent.create("FILE_UPLOADED", ownerId, null, "Загружен файл: " + safe));
@@ -41,9 +44,11 @@ public class FileService {
     }
 
     public StoredFile download(UUID id, long ownerId) {
-        return store.find(id)
-                .filter(f -> f.metadata().ownerId() == ownerId)
-                .orElseThrow(() -> new NotFoundException("Файл не найден"));
+        var metadata =
+                store.find(id)
+                        .filter(f -> f.ownerId() == ownerId)
+                        .orElseThrow(() -> new NotFoundException("Файл не найден"));
+        return new StoredFile(metadata, content.read(id));
     }
 
     public List<FileMetadata> list(long ownerId, int page, int size) {
@@ -54,5 +59,6 @@ public class FileService {
 
     public void delete(UUID id, long ownerId) {
         if (!store.delete(id, ownerId)) throw new NotFoundException("Файл не найден");
+        content.delete(id);
     }
 }

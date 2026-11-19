@@ -11,8 +11,9 @@ public class FileConfiguration {
     FileService files(
             FileStore store,
             EventOutbox events,
+            FileContentStore content,
             org.springframework.transaction.PlatformTransactionManager manager) {
         return ru.itmo.courses.common.security.UseCaseTransactions.wrap(
-                new FileService(store, events), manager, "upload", "delete");
+                new FileService(store, events, content), manager, "upload", "delete");
     }
 }

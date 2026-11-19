@@ -45,7 +45,7 @@ public class JdbcOutboxPublisher {
                         } catch (Exception ex) {
                             if (ex instanceof InterruptedException)
                                 Thread.currentThread().interrupt();
-                            log.warn("Отправка outbox отложена: {}", ex.getClass().getSimpleName());
+                            log.warn("Отправка outbox отложена: {}", ex.getMessage(), ex);
                             // После полного перезапуска Docker IP брокеров может измениться.
                             kafka.getProducerFactory().reset();
                             break;

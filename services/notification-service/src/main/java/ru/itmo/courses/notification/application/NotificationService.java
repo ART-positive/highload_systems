@@ -7,6 +7,8 @@ import java.util.*;
 import java.util.function.Consumer;
 
 public class NotificationService {
+    private static final System.Logger LOGGER =
+            System.getLogger(NotificationService.class.getName());
     private final NotificationStore store;
     private final MailDelivery mail;
     private final Optional<MailDelivery> mailpit;
@@ -52,6 +54,10 @@ public class NotificationService {
             delivery.send(message);
             completed.accept(message.id());
         } catch (Exception ex) {
+            LOGGER.log(
+                    System.Logger.Level.WARNING,
+                    "Отправка письма отложена: " + ex.getMessage(),
+                    ex);
             store.mailFailed(message.id());
         }
     }

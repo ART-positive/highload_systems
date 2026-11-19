@@ -9,7 +9,7 @@ $keys = switch ($Service) {
     'api-gateway' { @('USER_GATEWAY_TOKEN', 'COURSE_GATEWAY_TOKEN', 'COURSE_CLIENT_TOKEN', 'FILE_GATEWAY_TOKEN', 'NOTIFICATION_GATEWAY_TOKEN') }
     'user-service' { @('USER_GATEWAY_TOKEN', 'USER_DB_PASSWORD') }
     'course-service' { @('COURSE_GATEWAY_TOKEN', 'COURSE_CLIENT_TOKEN', 'COURSE_DB_PASSWORD') }
-    'file-service' { @('FILE_GATEWAY_TOKEN', 'FILE_DB_PASSWORD') }
+    'file-service' { @('FILE_GATEWAY_TOKEN', 'FILE_DB_PASSWORD', 'S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'S3_CREATE_BUCKET') }
     'notification-service' { @('NOTIFICATION_GATEWAY_TOKEN', 'NOTIFICATION_DB_PASSWORD') }
     default { @() }
 }

@@ -27,26 +27,22 @@ public class JdbcFileStore implements FileStore {
     }
 
     @Override
-    public void save(StoredFile file) {
-        var m = file.metadata();
+    public void save(FileMetadata m) {
         jdbc.update(
-                "INSERT INTO stored_file(id,owner_id,filename,content_type,content,created_at)"
+                "INSERT INTO stored_file(id,owner_id,filename,content_type,size,created_at)"
                         + " VALUES(?,?,?,?,?,?)",
                 m.id(),
                 m.ownerId(),
                 m.filename(),
                 m.contentType(),
-                file.content(),
+                m.size(),
                 Timestamp.from(m.createdAt()));
     }
 
     @Override
-    public Optional<StoredFile> find(UUID id) {
+    public Optional<FileMetadata> find(UUID id) {
         return jdbc
-                .query(
-                        "SELECT *,octet_length(content) AS size FROM stored_file WHERE id=?",
-                        (rs, i) -> new StoredFile(metadata(rs), rs.getBytes("content")),
-                        id)
+                .query("SELECT * FROM stored_file WHERE id=?", (rs, i) -> metadata(rs), id)
                 .stream()
                 .findFirst();
     }
@@ -54,7 +50,7 @@ public class JdbcFileStore implements FileStore {
     @Override
     public List<FileMetadata> list(long ownerId, long offset, int size) {
         return jdbc.query(
-                "SELECT id,owner_id,filename,content_type,created_at,octet_length(content) AS size"
+                "SELECT id,owner_id,filename,content_type,created_at,size"
                         + " FROM stored_file WHERE owner_id=? ORDER BY created_at DESC,id LIMIT ?"
                         + " OFFSET ?",
                 (rs, i) -> metadata(rs),

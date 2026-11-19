@@ -70,9 +70,7 @@ public class ReactiveOutboxPublisher {
                 .publishOn(Schedulers.boundedElastic())
                 .onErrorResume(
                         ex -> {
-                            log.warn(
-                                    "Отправка user outbox отложена: {}",
-                                    ex.getClass().getSimpleName());
+                            log.warn("Отправка user outbox отложена: {}", ex.getMessage(), ex);
                             kafka.getProducerFactory().reset();
                             return Mono.empty();
                         })

@@ -8,5 +8,12 @@ spring:
     hikari:
       maximum-pool-size: 5
 app:
+  s3:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    bucket: ${S3_BUCKET:course-files}
+    access-key: ${S3_ACCESS_KEY:course_storage}
+    secret-key: ${S3_SECRET_KEY:}
+    create-bucket: ${S3_CREATE_BUCKET:true}
   outbox:
     jdbc: true

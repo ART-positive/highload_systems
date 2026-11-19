@@ -20,7 +20,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Unit tests, PostgreSQL integration tests and coverage gate
+      - name: Build local S3 image
+        run: docker build -f infrastructure/object-storage/Dockerfile -t course-management-minio:RELEASE.2025-10-15T17-29-55Z .
+      - name: Unit tests, PostgreSQL and S3 integration tests and coverage gate
         run: ./mvnw -B -ntp clean verify
       - name: Start the microservices
         env:

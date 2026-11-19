@@ -79,6 +79,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({DependencyUnavailableException.class, RejectedExecutionException.class})
     public ProblemDetail unavailable(Exception exception) {
+        LOGGER.warn("Зависимый сервис недоступен: {}", exception.getMessage(), exception);
         return problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "Зависимый сервис недоступен или сервер перегружен. Повторите запрос позже");
@@ -105,7 +106,7 @@ public class ApiExceptionHandler {
         if (exception instanceof ErrorResponse response) {
             return response.getBody();
         }
-        LOGGER.error("Unhandled request error", exception);
+        LOGGER.error("Необработанная ошибка запроса: {}", exception.getMessage(), exception);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера");
     }
 

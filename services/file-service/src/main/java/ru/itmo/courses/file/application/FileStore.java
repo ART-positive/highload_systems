@@ -5,9 +5,9 @@ import ru.itmo.courses.file.domain.*;
 import java.util.*;
 
 public interface FileStore {
-    void save(StoredFile file);
+    void save(FileMetadata file);
 
-    Optional<StoredFile> find(UUID id);
+    Optional<FileMetadata> find(UUID id);
 
     List<FileMetadata> list(long ownerId, long offset, int size);
 
