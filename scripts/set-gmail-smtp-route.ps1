@@ -8,9 +8,22 @@ $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $stateDirectory = Join-Path $root 'work'
 [void](New-Item -ItemType Directory -Path $stateDirectory -Force)
 $statePath = Join-Path $stateDirectory 'gmail-smtp-routes.json'
+function Expand-OwnedRoutes($entries) {
+    foreach ($entry in $entries) {
+        if ($entry.PSObject.Properties['value']) {
+            Expand-OwnedRoutes $entry.value
+        } else {
+            if (-not $entry.Prefix -or -not $entry.InterfaceIndex -or -not $entry.NextHop) {
+                throw 'Invalid route state: no routes were changed'
+            }
+            [pscustomobject]@{Prefix=$entry.Prefix; InterfaceIndex=[int]$entry.InterfaceIndex; NextHop=$entry.NextHop}
+        }
+    }
+}
 $owned = @()
 if (Test-Path -LiteralPath $statePath) {
-    $owned = @(Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json)
+    $parsed = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $owned = @(Expand-OwnedRoutes $parsed)
 }
 if ($Remove) {
     foreach ($entry in $owned) {

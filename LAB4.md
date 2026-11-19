@@ -194,7 +194,8 @@ flowchart LR
   FOutbox --> Kafka
   Kafka --> Notifications
   Notifications --> Inbox[Личный список в PostgreSQL]
-  Notifications --> SMTP[SMTP / Mailpit]
+  Notifications --> SMTP[Основной SMTP / Gmail]
+  Notifications --> Mailpit[Независимая локальная копия / Mailpit]
 ```
 
 **Направление зависимостей:** контроллер/адаптер → use case → выходной порт;
@@ -266,7 +267,7 @@ docker compose -f docker-compose.yml -f docker-compose.smtp.yml up -d notificati
 `docker compose up -d notification-service`.
 
 Для перенаправления всех писем стенда на один адрес задайте `MAIL_REDIRECT_TO`.
-Например, `MAIL_REDIRECT_TO=artem233523@gmail.com`. Исходный получатель будет указан
+Например, `MAIL_REDIRECT_TO=artem2335235@gmail.com`. Исходный получатель будет указан
 в теле письма. На личные списки уведомлений и права доступа перенаправление не влияет.
 Пустое значение сохраняет обычную отправку каждому пользователю.
 Подробный пример Gmail и разбор кода: [LAB4-EXPLAINED.md](LAB4-EXPLAINED.md).

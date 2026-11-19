@@ -71,7 +71,8 @@ sequenceDiagram
     participant K as Kafka
     participant N as Notification Service
     participant ND as Notification DB
-    participant M as SMTP / Mailpit / Gmail
+    participant M as Основной SMTP / Gmail
+    participant MP as Локальный Mailpit
     C->>G: POST /api/v1/files + JWT
     G->>F: Запрос + доверенный gateway-заголовок
     F->>D: Транзакция: файл + metadata + event_outbox
@@ -86,6 +87,10 @@ sequenceDiagram
     N->>ND: Email-worker выбирает ожидающие письма
     N->>M: SMTP send
     N->>ND: email_sent_at = now()
+    opt MAILPIT_COPY_ENABLED
+        N->>MP: Независимая SMTP-копия
+        N->>ND: mailpit_sent_at = now()
+    end
     C->>G: GET /api/v1/notifications
     G->>N: Получить личный список
     N-->>C: Список из Notification DB через Gateway
@@ -221,12 +226,12 @@ docker compose --profile tools up -d kafka-ui
 ```dotenv
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
-SMTP_USERNAME=artem233523@gmail.com
+SMTP_USERNAME=artem2335235@gmail.com
 SMTP_PASSWORD=ПАРОЛЬ_ПРИЛОЖЕНИЯ_БЕЗ_ПРОБЕЛОВ
 SMTP_AUTH=true
 SMTP_TLS=true
-MAIL_FROM=artem233523@gmail.com
-MAIL_REDIRECT_TO=artem233523@gmail.com
+MAIL_FROM=artem2335235@gmail.com
+MAIL_REDIRECT_TO=artem2335235@gmail.com
 MAILPIT_COPY_ENABLED=true
 ```
 
@@ -280,7 +285,7 @@ Producer factory сбрасывается после ошибки, чтобы п
 | notification/adapter/NotificationController | REST, JWT principal, пагинация; JDBC-вызовы перенесены в boundedElastic |
 | notification/adapter/NotificationListener | @KafkaListener трёх топиков и @Scheduled для email-worker |
 | notification/adapter/JdbcNotificationStore | SQL и транзакционная дедупликация, контактный справочник, состояния писем |
-| notification/adapter/NotificationAdapters | Связывает порты и реализации; создаёт SimpleMailMessage и отправляет через JavaMailSender; применяет MAIL_REDIRECT_TO |
+| notification/adapter/NotificationAdapters | Связывает порты и реализации; создаёт отдельные mailDelivery и mailpitDelivery; применяет MAIL_REDIRECT_TO к обеим копиям |
 | notification/adapter/ApiDocumentation | Общий bearerAuth и относительный URL для Swagger за Gateway |
 
 ### services/file-service/src/main/java/ru/itmo/courses
