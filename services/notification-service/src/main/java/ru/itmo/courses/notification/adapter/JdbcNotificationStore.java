@@ -65,6 +65,9 @@ public class JdbcNotificationStore implements NotificationStore {
                                 rs.getTimestamp("email_sent_at") == null
                                         ? null
                                         : rs.getTimestamp("email_sent_at").toInstant(),
+                                rs.getTimestamp("mailpit_sent_at") == null
+                                        ? null
+                                        : rs.getTimestamp("mailpit_sent_at").toInstant(),
                                 rs.getInt("email_attempts")),
                 userId,
                 size,
@@ -82,11 +85,12 @@ public class JdbcNotificationStore implements NotificationStore {
     }
 
     @Override
-    public List<PendingMail> pendingMail() {
+    public List<PendingMail> pendingMail(boolean includeMailpit) {
         return jdbc.query(
                 """
                 SELECT n.*,c.email FROM notification n JOIN user_contact c ON c.user_id=n.recipient_id
-                WHERE n.email_sent_at IS NULL AND n.next_attempt_at<=now() AND c.email IS NOT NULL
+                WHERE (n.email_sent_at IS NULL OR (? AND n.mailpit_sent_at IS NULL))
+                  AND n.next_attempt_at<=now() AND c.email IS NOT NULL
                 ORDER BY n.created_at LIMIT 20
                 """,
                 (rs, i) ->
@@ -94,12 +98,20 @@ public class JdbcNotificationStore implements NotificationStore {
                                 rs.getObject("id", UUID.class),
                                 rs.getString("email"),
                                 rs.getString("type"),
-                                rs.getString("message")));
+                                rs.getString("message"),
+                                rs.getTimestamp("email_sent_at") != null,
+                                rs.getTimestamp("mailpit_sent_at") != null),
+                includeMailpit);
     }
 
     @Override
     public void mailSent(UUID id) {
         jdbc.update("UPDATE notification SET email_sent_at=now() WHERE id=?", id);
+    }
+
+    @Override
+    public void mailpitSent(UUID id) {
+        jdbc.update("UPDATE notification SET mailpit_sent_at=now() WHERE id=?", id);
     }
 
     @Override

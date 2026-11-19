@@ -152,6 +152,7 @@ Notification DB хранит:
 | notification | Личные уведомления для REST API |
 | notification.read_at | Когда пользователь отметил уведомление прочитанным |
 | notification.email_sent_at | SMTP-сервер принял письмо; это не подтверждение попадания во входящие или прочтения |
+| notification.mailpit_sent_at | Mailpit принял независимую локальную копию письма |
 | notification.email_attempts | Число зарегистрированных неуспешных отправок |
 | notification.next_attempt_at | Когда повторять SMTP после ошибки |
 | processed_event | EventId уже обработанных событий |
@@ -167,6 +168,14 @@ Feign-запрос к пользователям для каждого пись�
 При успехе сохраняется email_sent_at. При ошибке растёт email_attempts,
 next_attempt_at переносится на 30 секунд вперёд. SMTP имеет сетевые таймауты 3 секунды.
 Проверка health почты отключена: недоступный SMTP не должен отключать личный список.
+
+При MAILPIT_COPY_ENABLED=true есть два независимых получателя доставки: основной SMTP
+и локальный Mailpit. У каждого своя отметка в БД. Например, если основной SMTP недоступен,
+копия всё равно сохраняется локально; при следующем проходе повторяется только основная
+доставка. Если упал Mailpit после успешной основной отправки, повторяется только копия.
+Один next_attempt_at задаёт задержку повтора; email_attempts учитывает ошибки обоих SMTP-каналов.
+Ранее успешно доставленные события Kafka не создают новые уведомления. Но впервые включённая
+локальная копия может скопировать старые уведомления в Mailpit, не повторяя основной SMTP.
 
 SMTP и PostgreSQL тоже не атомарны. Если SMTP принял письмо, а запись email_sent_at
 не сохранилась, возможна повторная отправка. Дедупликация Kafka не устраняет это
@@ -218,6 +227,7 @@ SMTP_AUTH=true
 SMTP_TLS=true
 MAIL_FROM=artem233523@gmail.com
 MAIL_REDIRECT_TO=artem233523@gmail.com
+MAILPIT_COPY_ENABLED=true
 ```
 
 Применить настройки к собранному сервису уведомлений и дать ему выход в интернет:
@@ -227,14 +237,15 @@ docker compose -f docker-compose.yml -f docker-compose.smtp.yml up -d --no-deps 
 ```
 
 После запуска загрузить новый файл через Swagger любым пользователем.
-Личное уведомление появится у этого пользователя, письмо — на вашем Gmail.
+Личное уведомление появится у этого пользователя, письмо — на вашем Gmail и в Mailpit.
 Проверить emailSentAt в GET уведомлений, Gmail (включая Спам) и при проблеме
 `docker compose logs --tail 100 notification-service`.
 Уже успешно отправленные в Mailpit письма автоматически в Gmail не пересылаются.
 
 В локальном .env уже задан MAIL_REDIRECT_TO по вашему выбору; SMTP-пароль пользователь
 задаёт самостоятельно. Реальная Gmail-доставка без него не включается.
-Для Mailpit удалить SMTP_HOST/PORT/USERNAME/PASSWORD/AUTH/TLS и MAIL_FROM, оставить
+Для отправки только в Mailpit задать MAILPIT_COPY_ENABLED=false,
+удалить SMTP_HOST/PORT/USERNAME/PASSWORD/AUTH/TLS и MAIL_FROM, оставить
 MAIL_REDIRECT_TO по желанию, затем `docker compose up -d notification-service`.
 
 ## Карта новых классов
@@ -334,14 +345,16 @@ ReactiveOutboxPublisher блокирует только поток планир�
 ### Служебные файлы
 
 - `docker-compose.yml`: три брокера, Kafka UI (профиль tools), Mailpit, новые сервисы/БД/тома.
-- `docker-compose.smtp.yml`: дополнительная внешняя сеть только для notification-service.
+- `docker-compose.smtp.yml`: совместимость прежних команд; сеть public для SMTP теперь есть и у notification-service в базовом Compose.
 - `config-repo/application.yml`: Kafka serializers, acks, idempotence, consumer ack-mode.
 - `config-repo/notification-service.yml`: JDBC, SMTP, таймауты, перенаправление.
 - `config-repo/api-gateway.yml`: маршруты новых API и спецификаций Swagger.
 - `V2__event_outbox.sql` у курсов / `V3__event_outbox.sql` у пользователей: очередь исходящих событий.
 - `V1__notifications.sql`: notification, processed_event, user_contact.
+- `V2__mailpit_delivery.sql`: отдельная отметка доставки локальной копии mailpit_sent_at.
 - `V1__files.sql`: файлы, metadata и outbox.
 - `scripts/verification-api.ps1`: общий HTTP-клиент и вход для проверок.
+- `scripts/set-gmail-smtp-route.ps1`: необязательные временные Windows-маршруты к SMTP Gmail в обход VPN; нужны права администратора, есть -Remove.
 - `scripts/verify-lab4.ps1`: сквозной сценарий; -ExerciseFailure временно останавливает брокер/consumer и восстанавливает их в finally.
 - `.env`: локальные значения; игнорируется Git. `.env.example`: шаблон без секретов.
 

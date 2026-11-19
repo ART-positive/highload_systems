@@ -23,9 +23,11 @@ import ru.itmo.courses.events.adapter.EventJson;
 import ru.itmo.courses.events.domain.IntegrationEvent;
 import ru.itmo.courses.notification.adapter.NotificationListener;
 import ru.itmo.courses.notification.application.NotificationService;
+import ru.itmo.courses.notification.application.NotificationStore;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -51,6 +53,7 @@ class NotificationServiceIT {
     }
 
     @Autowired NotificationService service;
+    @Autowired NotificationStore store;
     @Autowired NotificationListener listener;
     @Autowired EventJson json;
     @Autowired JdbcTemplate jdbc;
@@ -131,5 +134,66 @@ class NotificationServiceIT {
                         jdbc.queryForObject(
                                 "SELECT email FROM user_contact WHERE user_id=1", String.class))
                 .isEqualTo("student@example.org");
+    }
+
+    @Test
+    void mailpitReceivesCopyEvenWhenPrimaryFailsAndIsNotRepeatedOnRetry() {
+        service.accept(
+                IntegrationEvent.create("USER_CHANGED", 1, "student@example.org", "Контакт"));
+        service.accept(IntegrationEvent.create("FILE_UPLOADED", 1, null, "Файл"));
+        var primaryCalls = new AtomicInteger();
+        var copyCalls = new AtomicInteger();
+        var dual =
+                new NotificationService(
+                        store,
+                        message -> {
+                            if (primaryCalls.incrementAndGet() == 1)
+                                throw new MailSendException("Gmail offline");
+                        },
+                        Optional.of(message -> copyCalls.incrementAndGet()));
+
+        dual.deliverMail();
+        var notification = service.list(1, 0, 20).getFirst();
+        assertThat(notification.emailSentAt()).isNull();
+        assertThat(notification.mailpitSentAt()).isNotNull();
+        jdbc.update("UPDATE notification SET next_attempt_at=now()");
+        dual.deliverMail();
+        dual.deliverMail();
+
+        assertThat(primaryCalls.get()).isEqualTo(2);
+        assertThat(copyCalls.get()).isEqualTo(1);
+        assertThat(service.list(1, 0, 20).getFirst().emailSentAt()).isNotNull();
+        assertThat(store.pendingMail(true)).isEmpty();
+    }
+
+    @Test
+    void mailpitRetryDoesNotRepeatSuccessfulPrimaryDelivery() {
+        service.accept(
+                IntegrationEvent.create("USER_CHANGED", 1, "student@example.org", "Контакт"));
+        service.accept(IntegrationEvent.create("FILE_UPLOADED", 1, null, "Файл"));
+        var primaryCalls = new AtomicInteger();
+        var copyCalls = new AtomicInteger();
+        var dual =
+                new NotificationService(
+                        store,
+                        message -> primaryCalls.incrementAndGet(),
+                        Optional.of(
+                                message -> {
+                                    if (copyCalls.incrementAndGet() == 1)
+                                        throw new MailSendException("Mailpit offline");
+                                }));
+
+        dual.deliverMail();
+        var notification = service.list(1, 0, 20).getFirst();
+        assertThat(notification.emailSentAt()).isNotNull();
+        assertThat(notification.mailpitSentAt()).isNull();
+        jdbc.update("UPDATE notification SET next_attempt_at=now()");
+        dual.deliverMail();
+        dual.deliverMail();
+
+        assertThat(primaryCalls.get()).isEqualTo(1);
+        assertThat(copyCalls.get()).isEqualTo(2);
+        assertThat(service.list(1, 0, 20).getFirst().mailpitSentAt()).isNotNull();
+        assertThat(store.pendingMail(true)).isEmpty();
     }
 }

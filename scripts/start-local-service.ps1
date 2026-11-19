@@ -13,7 +13,7 @@ $keys = switch ($Service) {
     'notification-service' { @('NOTIFICATION_GATEWAY_TOKEN', 'NOTIFICATION_DB_PASSWORD') }
     default { @() }
 }
-$keys = @($keys) + @('JWT_SECRET', 'KAFKA_BOOTSTRAP_SERVERS', 'MESSAGING_ENABLED', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_AUTH', 'SMTP_TLS', 'MAIL_FROM', 'MAIL_REDIRECT_TO')
+$keys = @($keys) + @('JWT_SECRET', 'KAFKA_BOOTSTRAP_SERVERS', 'MESSAGING_ENABLED', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_AUTH', 'SMTP_TLS', 'MAIL_FROM', 'MAIL_REDIRECT_TO', 'MAILPIT_COPY_ENABLED', 'MAILPIT_SMTP_HOST', 'MAILPIT_SMTP_PORT')
 if ($Service -eq 'user-service') { $keys += @('BOOTSTRAP_PASSWORD', 'BOOTSTRAP_EMAIL') }
 $envPath = Join-Path $root '.env'
 if (Test-Path -LiteralPath $envPath) {

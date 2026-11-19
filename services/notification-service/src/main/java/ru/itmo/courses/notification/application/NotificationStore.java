@@ -12,11 +12,19 @@ public interface NotificationStore {
 
     boolean markRead(UUID id, long userId);
 
-    List<PendingMail> pendingMail();
+    List<PendingMail> pendingMail(boolean includeMailpit);
 
     void mailSent(UUID id);
 
+    void mailpitSent(UUID id);
+
     void mailFailed(UUID id);
 
-    record PendingMail(UUID id, String email, String type, String message) {}
+    record PendingMail(
+            UUID id,
+            String email,
+            String type,
+            String message,
+            boolean emailSent,
+            boolean mailpitSent) {}
 }

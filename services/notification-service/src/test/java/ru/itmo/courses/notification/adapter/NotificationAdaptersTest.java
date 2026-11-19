@@ -19,7 +19,13 @@ class NotificationAdaptersTest {
         var sender = mock(JavaMailSender.class);
         var delivery = new NotificationAdapters().mailDelivery(sender, "courses@example.org", "");
         delivery.send(
-                new PendingMail(UUID.randomUUID(), "student@example.org", "ENROLLED", "Зачислен"));
+                new PendingMail(
+                        UUID.randomUUID(),
+                        "student@example.org",
+                        "ENROLLED",
+                        "Зачислен",
+                        false,
+                        false));
 
         var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(sender).send(message.capture());
@@ -34,7 +40,13 @@ class NotificationAdaptersTest {
                 new NotificationAdapters()
                         .mailDelivery(sender, "courses@example.org", " demo@example.org ");
         delivery.send(
-                new PendingMail(UUID.randomUUID(), "student@example.org", "ENROLLED", "Зачислен"));
+                new PendingMail(
+                        UUID.randomUUID(),
+                        "student@example.org",
+                        "ENROLLED",
+                        "Зачислен",
+                        false,
+                        false));
 
         var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(sender).send(message.capture());

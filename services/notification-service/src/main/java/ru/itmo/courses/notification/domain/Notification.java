@@ -11,4 +11,5 @@ public record Notification(
         Instant createdAt,
         Instant readAt,
         Instant emailSentAt,
+        Instant mailpitSentAt,
         int emailAttempts) {}

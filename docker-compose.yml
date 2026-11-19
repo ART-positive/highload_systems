@@ -163,6 +163,8 @@ services:
       retries: 20
   notification-service:
     <<: *java
+    # Выход к внешнему SMTP; API доступен клиентам через Gateway.
+    networks: [backend,public]
     build:
       context: .
       args:
@@ -180,6 +182,9 @@ services:
       SMTP_TLS: ${SMTP_TLS:-false}
       MAIL_FROM: ${MAIL_FROM:-courses@example.org}
       MAIL_REDIRECT_TO: ${MAIL_REDIRECT_TO:-}
+      MAILPIT_COPY_ENABLED: ${MAILPIT_COPY_ENABLED:-false}
+      MAILPIT_SMTP_HOST: mailpit
+      MAILPIT_SMTP_PORT: 1025
     depends_on:
       discovery-server:
         condition: service_healthy
