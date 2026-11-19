@@ -25,6 +25,16 @@ docker compose ps -a
   `BOOTSTRAP_PASSWORD` в `.env`. Посмотреть локально: `notepad .env`.
 - Генератор дописывает ключи файлового и notification-сервиса; старые ключи не меняет.
 
+Для локальной панели Eureka отдельно включите диагностический порт:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.eureka.yml up -d --no-deps discovery-server
+```
+
+Панель: http://localhost:8761/ . Реестр для API: http://localhost:8761/eureka/apps .
+Порт опубликован только на 127.0.0.1. Для возврата к обычной конфигурации:
+`docker compose up -d --no-deps discovery-server`.
+
 Рекомендуется дать Docker не менее 8 ГБ памяти и запускать Maven-тесты последовательно со сборкой/полным стеком: работают три брокера, семь Java-приложений,
 четыре PostgreSQL и Mailpit. Память Maven при Docker-сборке ограничена 512 МБ;
 число внутренних Kafka-партиций и размер индексов уменьшены для учебного кластера.
