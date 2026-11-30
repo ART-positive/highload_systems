@@ -1,0 +1,73 @@
+server:
+  port: 8080
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 10s
+          routes:
+            - id: files
+              uri: lb://file-service
+              predicates:
+                - Path=/api/v1/files,/api/v1/files/**
+            - id: notifications
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/v1/notifications,/api/v1/notifications/**
+            - id: file-docs
+              uri: lb://file-service
+              predicates:
+                - Path=/docs/files
+              filters:
+                - SetPath=/v3/api-docs
+            - id: notification-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/docs/notifications
+              filters:
+                - SetPath=/v3/api-docs
+            - id: auth
+              uri: lb://user-service
+              predicates:
+                - Path=/api/v1/auth/**
+            - id: user-reference
+              uri: lb://user-service
+              predicates:
+                - Path=/internal/users/{id}/reference
+                - Method=PUT
+            - id: users
+              uri: lb://user-service
+              predicates:
+                - Path=/api/v1/users,/api/v1/users/**
+            - id: courses
+              uri: lb://course-service
+              predicates:
+                - Path=/api/v1/courses,/api/v1/courses/**,/api/v1/programs,/api/v1/programs/**,/api/v1/enrollments,/api/v1/enrollments/**
+            - id: user-docs
+              uri: lb://user-service
+              predicates:
+                - Path=/docs/users
+              filters:
+                - SetPath=/v3/api-docs
+            - id: course-docs
+              uri: lb://course-service
+              predicates:
+                - Path=/docs/courses
+              filters:
+                - SetPath=/v3/api-docs
+springdoc:
+  swagger-ui:
+    persist-authorization: true
+    urls:
+      - name: Файлы
+        url: /docs/files
+      - name: Уведомления
+        url: /docs/notifications
+      - name: Пользователи — R2DBC
+        url: /docs/users
+      - name: Курсы и зачисления — JPA
+        url: /docs/courses
+    disable-swagger-default-url: true

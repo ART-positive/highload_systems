@@ -1,8 +1,9 @@
-target/
+**/target/
 work/
 .idea/
 *.iml
 .vscode/
 .env
+/docker-compose.override.yml
 *.log
 .DS_Store

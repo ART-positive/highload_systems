@@ -1,38 +1,424 @@
-name: course-management-lab1
+name: course-management-lab2
+
+x-java: &java
+  build:
+    context: .
+  environment: &environment
+    CONFIG_SERVER_URL: http://config-server:8888
+    EUREKA_URL: http://discovery-server:8761/eureka/
+    KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    MESSAGING_ENABLED: "true"
+    JWT_SECRET: ${JWT_SECRET:?Run scripts/init-gateway-secrets.ps1 first}
+    JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65
+  mem_limit: 640m
+  networks:
+    - backend
+  healthcheck: &health
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+    interval: 10s
+    timeout: 5s
+    start_period: 60s
+    retries: 20
 
 services:
-  db:
+  user-db:
     image: postgres:17.9-alpine
+    networks:
+      - backend
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-course_management}
-      POSTGRES_USER: ${POSTGRES_USER:-course_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
-    ports:
-      - "127.0.0.1:${DB_PORT:-5432}:5432"
+      POSTGRES_DB: users
+      POSTGRES_USER: user_app
+      POSTGRES_PASSWORD: ${USER_DB_PASSWORD:-user_local_password}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - user_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 15
-  app:
-    build: .
+  course-db:
+    image: postgres:17.9-alpine
+    networks:
+      - backend
     environment:
-      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-course_management}
-      DB_USERNAME: ${POSTGRES_USER:-course_app}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
-      APP_PORT: 8080
-    ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      POSTGRES_DB: courses
+      POSTGRES_USER: course_app
+      POSTGRES_PASSWORD: ${COURSE_DB_PASSWORD:-course_local_password}
+    volumes:
+      - course_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  config-server:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: infrastructure/config-server
+    environment:
+      <<: *environment
+      CONFIG_REPO: file:/config-repo/
+    volumes:
+      - ./config-repo:/config-repo:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8888/actuator/health"]
+  discovery-server:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: infrastructure/discovery-server
     depends_on:
-      db:
+      config-server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
-      interval: 10s
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8761/actuator/health"]
+  user-service:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: services/user-service
+    environment:
+      <<: *environment
+      USER_R2DBC_URL: r2dbc:postgresql://user-db:5432/users
+      USER_JDBC_URL: jdbc:postgresql://user-db:5432/users
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-user_local_password}
+      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:?Run scripts/init-gateway-secrets.ps1 first}
+      BOOTSTRAP_EMAIL: ${BOOTSTRAP_EMAIL:-supervisor@example.org}
+      USER_GATEWAY_TOKEN: ${USER_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      user-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header \"X-Gateway-Token: $$USER_GATEWAY_TOKEN\" http://127.0.0.1:8081/actuator/health"]
+  course-service:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: services/course-service
+    environment:
+      <<: *environment
+      COURSE_JDBC_URL: jdbc:postgresql://course-db:5432/courses
+      COURSE_DB_PASSWORD: ${COURSE_DB_PASSWORD:-course_local_password}
+      COURSE_GATEWAY_TOKEN: ${COURSE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      COURSE_CLIENT_TOKEN: ${COURSE_CLIENT_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      course-db:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header \"X-Gateway-Token: $$COURSE_GATEWAY_TOKEN\" http://127.0.0.1:8082/actuator/health"]
+  api-gateway:
+    <<: *java
+    environment:
+      <<: *environment
+      # Имя разрешается в backend-адрес, в отличие от случайно выбранного IP одной из двух сетей.
+      EUREKA_INSTANCE_HOSTNAME: api-gateway
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      USER_GATEWAY_TOKEN: ${USER_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      COURSE_GATEWAY_TOKEN: ${COURSE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      COURSE_CLIENT_TOKEN: ${COURSE_CLIENT_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      FILE_GATEWAY_TOKEN: ${FILE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      NOTIFICATION_GATEWAY_TOKEN: ${NOTIFICATION_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+    networks:
+      - public
+      - backend
+    build:
+      context: .
+      args:
+        MODULE: infrastructure/api-gateway
+    depends_on:
+      user-service:
+        condition: service_healthy
+      course-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+
+  notification-db:
+    image: postgres:17.9-alpine
+    networks: [backend]
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notification_app
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_local_password}
+    volumes: [notification_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_app -d notifications"]
+      interval: 5s
       timeout: 5s
-      start_period: 40s
-      retries: 10
+      retries: 20
+  notification-service:
+    <<: *java
+    # Выход к внешнему SMTP; API доступен клиентам через Gateway.
+    networks: [backend,public]
+    build:
+      context: .
+      args:
+        MODULE: services/notification-service
+    environment:
+      <<: *environment
+      NOTIFICATION_JDBC_URL: jdbc:postgresql://notification-db:5432/notifications
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_local_password}
+      NOTIFICATION_GATEWAY_TOKEN: ${NOTIFICATION_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_TLS: ${SMTP_TLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-courses@example.org}
+      MAIL_REDIRECT_TO: ${MAIL_REDIRECT_TO:-}
+      MAILPIT_COPY_ENABLED: ${MAILPIT_COPY_ENABLED:-false}
+      MAILPIT_SMTP_HOST: mailpit
+      MAILPIT_SMTP_PORT: 1025
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      notification-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header X-Gateway-Token:$${NOTIFICATION_GATEWAY_TOKEN} http://127.0.0.1:8083/actuator/health"]
+  minio:
+    image: course-management-minio:RELEASE.2025-10-15T17-29-55Z
+    build:
+      context: .
+      dockerfile: infrastructure/object-storage/Dockerfile
+    networks: [backend,public]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-course_storage}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?Run scripts/init-gateway-secrets.ps1 first}
+    ports:
+      - "127.0.0.1:${S3_CONSOLE_PORT:-9001}:9001"
+    volumes: [s3_data:/data]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  file-db:
+    image: postgres:17.9-alpine
+    networks: [backend]
+    environment:
+      POSTGRES_DB: files
+      POSTGRES_USER: file_app
+      POSTGRES_PASSWORD: ${FILE_DB_PASSWORD:-file_local_password}
+    volumes: [file_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U file_app -d files"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  file-service:
+    <<: *java
+    build:
+      context: .
+      args:
+        MODULE: services/file-service
+    environment:
+      <<: *environment
+      FILE_JDBC_URL: jdbc:postgresql://file-db:5432/files
+      FILE_DB_PASSWORD: ${FILE_DB_PASSWORD:-file_local_password}
+      FILE_GATEWAY_TOKEN: ${FILE_GATEWAY_TOKEN:?Run scripts/init-gateway-secrets.ps1 first}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-course-files}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-course_storage}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Run scripts/init-gateway-secrets.ps1 first}
+      S3_CREATE_BUCKET: "true"
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      file-db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header X-Gateway-Token:$${FILE_GATEWAY_TOKEN} http://127.0.0.1:8084/actuator/health"]
+  kafka-storage-init:
+    image: apache/kafka:4.1.1
+    user: "0:0"
+    networks: [backend]
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["chown -R 1000:1000 /data/kafka-1 /data/kafka-2 /data/kafka-3"]
+    volumes:
+      - kafka_1_data:/data/kafka-1
+      - kafka_2_data:/data/kafka-2
+      - kafka_3_data:/data/kafka-3
+  kafka-1:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_1_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-2:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_2_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-3:
+    depends_on:
+      kafka-storage-init: {condition: service_completed_successfully}
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: 3
+      KAFKA_LOG_SEGMENT_BYTES: 16777216
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: [kafka_3_data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
+  kafka-init:
+    image: apache/kafka:4.1.1
+    networks: [backend]
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in user-events course-events file-events events.DLT; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 3 --config min.insync.replicas=2
+        done
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.0
+    profiles: [tools]
+    networks: [backend,public]
+    ports: ["127.0.0.1:${KAFKA_UI_PORT:-8090}:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: course-management
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    mem_limit: 512m
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    networks: [backend,public]
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes: [mailpit_data:/data]
+
+networks:
+  public:
+  backend:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+
 volumes:
-  postgres_data:
+  user_data:
+  course_data:
+  notification_data:
+  file_data:
+  s3_data:
+  kafka_1_data:
+  kafka_2_data:
+  kafka_3_data:
+  mailpit_data:

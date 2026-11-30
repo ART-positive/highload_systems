@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
+ <entity class="ru.itmo.courses.course.model.Course" access="FIELD"><table name="course"/>
+  <attributes>
+   <id name="id"><generated-value strategy="IDENTITY"/></id>
+   <basic name="professorId"><column name="professor_id" nullable="false"/></basic>
+   <basic name="title"><column length="200" nullable="false"/></basic>
+   <basic name="description"><column length="4000" nullable="false"/></basic>
+   <basic name="status"><column length="30" nullable="false"/><enumerated>STRING</enumerated></basic>
+   <one-to-many name="enrollments" mapped-by="course"/>
+   <many-to-many name="programs"><join-table name="course_program"><join-column name="course_id"/><inverse-join-column name="program_id"/></join-table></many-to-many>
+  </attributes>
+ </entity>
+ <entity class="ru.itmo.courses.program.model.StudyProgram" access="FIELD"><table name="study_program"/>
+  <attributes>
+   <id name="id"><generated-value strategy="IDENTITY"/></id>
+   <basic name="code"><column length="40" unique="true" nullable="false"/></basic>
+   <basic name="name"><column length="200" nullable="false"/></basic>
+   <basic name="description"><column length="4000" nullable="false"/></basic>
+   <many-to-many name="courses" mapped-by="programs"/>
+  </attributes>
+ </entity>
+ <entity class="ru.itmo.courses.enrollment.model.Enrollment" access="FIELD"><table name="enrollment"/>
+  <attributes>
+   <id name="id"><generated-value strategy="IDENTITY"/></id>
+   <basic name="studentId"><column name="student_id" nullable="false"/></basic>
+   <basic name="status"><column length="20" nullable="false"/><enumerated>STRING</enumerated></basic>
+   <many-to-one name="course" fetch="LAZY" optional="false"><join-column name="course_id" nullable="false"/></many-to-one>
+  </attributes>
+ </entity>
+</entity-mappings>

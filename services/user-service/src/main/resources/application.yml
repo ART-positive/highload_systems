@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: user-service
+  config:
+    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+app:
+  gateway:
+    token: ${USER_GATEWAY_TOKEN}
+
+  jwt:
+    secret: ${JWT_SECRET}

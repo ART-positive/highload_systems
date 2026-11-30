@@ -1,0 +1,5 @@
+services:
+  notification-service:
+    networks:
+      - backend
+      - public
